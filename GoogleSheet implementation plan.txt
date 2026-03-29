@@ -1,0 +1,364 @@
+Google Sheets Sync Plan for the current Financial App
+
+This plan replaces the earlier generic approach with one that matches the current project in D:\FinancialApp.
+
+Current project reality
+- App type: Expo-managed React Native app with a single App.tsx entry and local tab navigation
+- State management: Zustand with persist middleware
+- Local persistence: AsyncStorage via the key "financial-app-store"
+- Existing business data: transactions, budgets, selectedMonth
+- Current screens: Dashboard, Transactions, Budgets, Analytics, Summary
+- No backend exists yet
+- No auth flow exists yet
+
+Important compatibility decision
+- Do not use react-native-app-auth, WatermelonDB, SQLite, or native-only auth packages for v1
+- Keep the app Expo-compatible and aligned with the current stack
+- Use Expo-friendly packages and services:
+  - expo-auth-session for Google OAuth
+  - expo-web-browser for auth session completion
+  - expo-secure-store for token storage
+  - fetch for Google API requests
+  - existing Zustand + AsyncStorage for offline app data
+
+Recommended v1 scope
+- One-way sync from app to Google Sheets
+- Sync both Transactions and Budgets
+- Manual sync button first
+- Optional auto-sync later
+- No bi-directional sync in v1
+- No row updates or deletes in Google Sheets in v1
+
+Why this scope fits the current project
+- The app already works offline with local storage
+- The current store does not track remote IDs, sync cursors, or tombstones
+- Append-only export is much simpler and safer than full two-way reconciliation
+
+I. Updated Requirements
+
+1. Functional requirements
+- FR-1.1: User can connect a Google account from inside the app
+- FR-1.2: User can create or reuse a spreadsheet for this app
+- FR-1.3: User can manually sync local transactions to a "Transactions" tab
+- FR-1.4: User can manually sync local budgets to a "Budgets" tab
+- FR-1.5: App must continue to work fully offline without Google Sheets
+- FR-1.6: App must avoid duplicate exports for already-synced local records
+- FR-1.7: App should show sync status, last sync time, and sync errors
+
+2. Non-functional requirements
+- NFR-2.1: Keep the current Expo-managed workflow intact
+- NFR-2.2: Do not block the UI while sync is running
+- NFR-2.3: Preserve local-first behavior even if Google APIs fail
+- NFR-2.4: Store tokens securely, not in AsyncStorage
+- NFR-2.5: Keep the initial integration simple enough to test from Expo Go
+
+II. Proposed Architecture for this project
+
+Frontend and state
+- Keep App.tsx as the entry point
+- Keep existing screens and add sync controls to Dashboard or Summary
+- Continue using src/store/useFinanceStore.ts for core finance data
+
+Google auth and sync services
+- Add src/services/googleAuth.ts
+- Add src/services/googleSheets.ts
+- Add src/services/syncEngine.ts
+
+Secure token storage
+- Use expo-secure-store for:
+  - access token
+  - refresh token if available
+  - token expiry metadata
+  - spreadsheetId
+
+Local sync metadata
+- Extend the current finance store or add a dedicated sync store
+- Track sync state locally in AsyncStorage-persisted Zustand data
+
+Suggested new dependencies
+- expo-auth-session
+- expo-web-browser
+- expo-secure-store
+
+Avoid for now
+- react-native-app-auth
+- WatermelonDB
+- SQLite migration
+- Axios interceptors
+- bi-directional sheet editing
+
+III. Current data model and required extensions
+
+Current transaction shape in src/types/finance.ts
+- id
+- date
+- amount
+- category
+- type
+- description
+
+Current budget shape in src/types/finance.ts
+- id
+- month
+- category
+- amount
+
+Required additions for Google Sheets sync
+
+For transactions
+- syncStatus: "pending" | "synced" | "failed"
+- createdAt: string
+- updatedAt: string
+- lastSyncedAt?: string
+
+For budgets
+- syncStatus: "pending" | "synced" | "failed"
+- createdAt: string
+- updatedAt: string
+- lastSyncedAt?: string
+
+Optional app-level sync metadata
+- googleConnected: boolean
+- spreadsheetId?: string
+- spreadsheetUrl?: string
+- lastSyncAt?: string
+- lastSyncError?: string
+- syncInProgress: boolean
+
+Why this is needed
+- The current store only knows the business data
+- It does not know whether a record has already been exported
+- Without sync metadata, repeated syncs will duplicate rows
+
+IV. File-by-file implementation plan
+
+1. Update types
+File:
+- src/types/finance.ts
+
+Changes:
+- Add sync metadata fields to Transaction and Budget
+- Add a SyncStatus type
+- Optionally add small sync-related helper types
+
+2. Update local store
+File:
+- src/store/useFinanceStore.ts
+
+Changes:
+- When creating or updating transactions and budgets:
+  - set createdAt and updatedAt
+  - mark syncStatus as "pending"
+- Add helper actions such as:
+  - markTransactionsSynced(ids: string[])
+  - markBudgetsSynced(ids: string[])
+  - markSyncFailed(ids: string[], entityType)
+  - setLastSyncInfo(...)
+
+Why here
+- This is already the source of truth for app data
+- The app is already persisting this store through AsyncStorage
+
+3. Add Google auth service
+File:
+- src/services/googleAuth.ts
+
+Responsibilities:
+- start OAuth flow with expo-auth-session
+- request Google Sheets and Drive scopes
+- store tokens in expo-secure-store
+- restore saved auth state on app launch
+- expose helpers like:
+  - signIn()
+  - signOut()
+  - getAccessToken()
+  - isAuthenticated()
+
+Notes:
+- Keep auth state out of the finance business data if possible
+- Secure token storage should not live in the AsyncStorage-backed finance store
+
+4. Add Google Sheets service
+File:
+- src/services/googleSheets.ts
+
+Responsibilities:
+- create spreadsheet if none exists
+- create required tabs if missing
+- append transaction rows
+- append budget rows
+- get spreadsheet URL for convenience
+
+Suggested sheet tabs
+- Transactions
+- Budgets
+- Metadata
+
+Suggested Transactions columns
+- local_id
+- date
+- category
+- type
+- amount
+- description
+- created_at
+- updated_at
+- exported_at
+
+Suggested Budgets columns
+- local_id
+- month
+- category
+- amount
+- created_at
+- updated_at
+- exported_at
+
+5. Add sync engine
+File:
+- src/services/syncEngine.ts
+
+Responsibilities:
+- read pending transactions and budgets from the store
+- ensure spreadsheet exists
+- push pending rows in batches
+- mark rows as synced only after successful append
+- capture and store sync errors
+
+v1 behavior
+- Append-only sync
+- Do not update or delete old rows in the sheet
+- If a local record changes later, append another row version only if needed in a later phase
+
+Safer v1 alternative
+- Only sync records once and treat Google Sheets as an export log, not the source of truth
+
+V. UI integration plan
+
+Best fit in the current app
+- Add a Sync section to DashboardScreen or SummaryScreen
+
+Suggested UI elements
+- "Connect Google" button
+- "Sync to Sheets" button
+- sync status text
+- last sync timestamp
+- last error message
+- optional "Open Sheet" button
+
+Files likely to change
+- src/screens/DashboardScreen.tsx
+- or src/screens/SummaryScreen.tsx
+- plus new shared UI components if needed
+
+Minimal v1 UX
+- If not connected: show "Connect Google"
+- If connected: show "Sync to Sheets"
+- After sync: show "Last synced at ..."
+- On failure: show concise error text and keep data locally untouched
+
+VI. Recommended package and config setup
+
+1. App config
+File:
+- app.json
+
+Needed changes
+- add scheme for OAuth redirect
+- ensure Expo auth redirect can return correctly to the app
+
+Example direction
+- scheme: "financialapp"
+
+2. OAuth scopes
+Recommended minimum scopes
+- https://www.googleapis.com/auth/spreadsheets
+- https://www.googleapis.com/auth/drive.file
+
+Why drive.file
+- Lets the app access files it created or opened through the app
+
+3. Token storage
+Use:
+- expo-secure-store
+
+Do not use for tokens:
+- AsyncStorage
+
+VII. Phase-by-phase delivery plan
+
+Phase 1: prepare the current app for sync metadata
+- Update finance types
+- Update useFinanceStore.ts
+- Ensure all create and update actions set syncStatus to pending
+
+Phase 2: add Google authentication
+- Install Expo-compatible auth packages
+- Configure app scheme in app.json
+- Build sign-in and sign-out service
+- Test auth from Expo Go if possible
+
+Phase 3: add spreadsheet creation and append API layer
+- Create spreadsheet service
+- Create Transactions and Budgets tabs
+- Append sample rows from current seeded data
+
+Phase 4: wire sync UI into the existing app
+- Add Sync card/button to Dashboard or Summary
+- Show sync state and error messages
+- Support manual sync trigger
+
+Phase 5: harden reliability
+- Retry failed syncs
+- Prevent duplicate exports using syncStatus and local ids
+- Store spreadsheetId and lastSyncAt
+
+VIII. Compatibility notes against the original plan
+
+What changed from the original plan
+- Replaced react-native-app-auth with expo-auth-session
+- Replaced Keychain-only wording with expo-secure-store
+- Replaced WatermelonDB or SQLite with the current Zustand + AsyncStorage store
+- Replaced Axios interceptor plan with plain fetch-based service modules
+- Narrowed v1 from full sync architecture to append-only export sync
+- Aligned the plan to the actual existing entities: transactions, budgets, selectedMonth
+
+Why these changes are necessary
+- The current app is an Expo-managed project, not a custom native setup
+- The current app already has a working persisted store
+- A smaller v1 reduces risk and integrates faster with the existing screens
+
+IX. Recommended first implementation target
+
+Start with this exact milestone:
+- Connect Google account
+- Create spreadsheet if needed
+- Export pending transactions to the Transactions sheet
+- Mark those transactions as synced locally
+
+Then add:
+- Budgets sheet export
+- last sync status UI
+- better error handling
+
+X. Practical next-step checklist for this project
+
+1. Add sync metadata to Transaction and Budget in src/types/finance.ts
+2. Update src/store/useFinanceStore.ts to mark records as pending on create and update
+3. Install:
+   - expo-auth-session
+   - expo-web-browser
+   - expo-secure-store
+4. Add OAuth scheme to app.json
+5. Implement src/services/googleAuth.ts
+6. Implement src/services/googleSheets.ts
+7. Implement src/services/syncEngine.ts
+8. Add a Sync section to DashboardScreen.tsx
+9. Test with one manual "Sync to Sheets" action
+10. Only after that, consider automatic sync or imports from Sheets
+
+Bottom-line recommendation
+- Keep the current local-first store
+- Add Google Sheets as a sync/export layer
+- Build manual append-only sync first
+- Avoid full bi-directional sync until the current app has stable export and auth behavior

@@ -1,0 +1,173 @@
+
+Great thinking! This changes the architecture decision. Let me lay out your options clearly and update the tech stack recommendation.
+
+---
+
+## 🌐 Web + Mobile Access — Architectural Options
+
+There are **3 viable approaches**, each with different trade-offs:
+
+---
+
+### Option A — Expo (React Native) + Built-in Web Support ⭐ *Recommended*
+
+Expo has **first-class web support** via `react-native-web`. You write **one codebase** and it runs on:
+- ✅ iOS (native app)
+- ✅ Android (native app)
+- ✅ Web browser (desktop & mobile browser)
+
+You can then use **responsive/adaptive layouts** to show richer charts and wider dashboards on web, and a simplified compact layout on phones.
+
+| Pros | Cons |
+|---|---|
+| Single codebase | Web output is not as polished as a pure web app |
+| Shared all business logic, state, models | Some RN components need web-compatible alternatives |
+| Expo handles web build automatically | Chart libraries need to be web-compatible |
+| Responsive design adapts per screen size | |
+
+---
+
+### Option B — Next.js PWA (Progressive Web App)
+
+Build a **web-first app with Next.js**, then make it installable on phones as a PWA (users tap "Add to Home Screen"). No app store needed.
+
+| Pros | Cons |
+|---|---|
+| Best-in-class web visualizations (Recharts, Chart.js) | Not a true native app (no native device features) |
+| Full web power (SSR, SEO, file system access) | PWA has limitations vs native on iOS |
+| Easier to deploy (Vercel, Netlify) | Slightly worse mobile UX vs native |
+| Richer charting options | |
+
+---
+
+### Option C — Monorepo: Next.js (Web) + Expo (Mobile)
+
+Two separate apps sharing a **common core** (models, business logic, stores).
+
+```
+packages/
+├── core/        ← shared: TypeScript models, calculations, store logic
+├── web/         ← Next.js app (rich web dashboard)
+└── mobile/      ← Expo app (mobile-optimized)
+```
+
+| Pros | Cons |
+|---|---|
+| Best experience on both platforms | More complex setup (monorepo tooling) |
+| Fully optimized per platform | Shared logic needs careful abstraction |
+| Rich web charts AND native mobile feel | Two codebases to maintain |
+
+---
+
+## ✅ Recommendation for Your Use Case
+
+Since you specifically said **"data visualization is better on the web"**, here's what I recommend:
+
+> **Start with Option A (Expo + Web)** — single codebase, and use **platform-aware layouts** to show an enhanced, wider analytics view on web (larger charts, side-by-side KPI panels, richer trend views) and a compact scrollable view on mobile.
+
+> **Upgrade to Option C (Monorepo)** only if you later need web-specific features like server-side rendering, SEO, or advanced desktop UI.
+
+---
+
+## 🔄 Updated Tech Stack (Option A — Expo + Web)
+
+| Layer | Technology | Notes |
+|---|---|---|
+| **Framework** | Expo (React Native + Web) | `expo start --web` gives you a browser build instantly |
+| **Language** | TypeScript | Shared across web and mobile |
+| **State Management** | Zustand | Works identically on web and mobile |
+| **Storage** | AsyncStorage (mobile) / localStorage (web) | Expo abstracts this — same API |
+| **Charts** | **Victory Native** or **react-native-gifted-charts** | Both support web via react-native-web |
+| **Navigation** | React Navigation | Renders as proper web URLs on browser |
+| **UI** | Custom StyleSheet + responsive utilities | Platform-aware styling |
+| **Responsive Layout** | `useWindowDimensions()` hook | Adapts layout for phone vs tablet vs desktop |
+| **Date** | Day.js | Works everywhere |
+| **Deployment (Web)** | Vercel or Netlify | `expo export --platform web` → static site |
+| **Deployment (Mobile)** | Expo Go (dev) / EAS Build (production APK/IPA) | |
+
+---
+
+## 📐 Responsive Layout Strategy
+
+The key idea is: **same data, different presentation**, driven by screen width.
+
+```
+Screen width < 768px   → Mobile layout   (single column, compact cards)
+Screen width ≥ 768px   → Web layout      (multi-column, larger charts, side panels)
+```
+
+### Example: Dashboard layout difference
+
+| Section | Mobile | Web |
+|---|---|---|
+| KPI Cards | 2×2 grid, stacked | 4 in a row (horizontal) |
+| Pie Chart | Full width, medium size | Left panel, larger |
+| Insights | Cards stacked below chart | Right panel beside chart |
+| Trend Chart | Scrollable, compact | Full-width, larger with more data points |
+| Monthly Summary | Vertical list | Table/grid layout |
+
+---
+
+## 🗂️ Updated Folder Structure
+
+```
+src/
+├── components/
+│   ├── common/           ← shared on all platforms
+│   │   ├── KPICard.tsx
+│   │   ├── InsightCard.tsx
+│   │   └── MonthPicker.tsx
+│   ├── charts/           ← chart wrappers (platform-compatible)
+│   │   ├── PieChartView.tsx
+│   │   └── LineChartView.tsx
+│   └── layout/
+│       ├── MobileLayout.tsx    ← single column
+│       └── WebLayout.tsx       ← multi-column, sidebar
+├── screens/
+│   ├── DashboardScreen.tsx     ← uses layout components
+│   ├── TransactionsScreen.tsx
+│   ├── BudgetScreen.tsx
+│   ├── AnalyticsScreen.tsx
+│   └── SummaryScreen.tsx
+├── hooks/
+│   ├── useResponsive.ts        ← returns isMobile / isWeb flags
+│   └── useMonthlyData.ts
+├── store/
+├── models/
+├── utils/
+└── constants/
+```
+
+### `useResponsive.ts` hook (core of the strategy)
+```ts
+const { width } = useWindowDimensions();
+const isMobile = width < 768;
+const isTablet = width >= 768 && width < 1024;
+const isDesktop = width >= 1024;
+```
+
+---
+
+## 🚀 Deployment Plan
+
+| Target | Method | URL/Access |
+|---|---|---|
+| **Web** | `expo export --platform web` → deploy to Vercel | `https://yourapp.vercel.app` |
+| **Android** | EAS Build → APK or Play Store | Native app |
+| **iOS** | EAS Build → TestFlight / App Store | Native app |
+| **Mobile Browser** | Same web URL, responsive layout kicks in | Works like a PWA |
+
+---
+
+## 📅 Revised Timeline Impact
+
+The only changes to the original plan are:
+
+| Phase | Addition |
+|---|---|
+| Phase 1 | Add web support config to Expo, set up `useResponsive` hook |
+| Phase 4 | Build both `MobileLayout` and `WebLayout` components, verify charts render on web |
+| Phase 6 | Add web browser testing (Chrome, Safari) to the test plan |
+| Post-MVP | Deploy web build to Vercel |
+
+Everything else (data layer, business logic, screens, features) **remains exactly the same** — that's the beauty of this approach.

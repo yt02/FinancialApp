@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Financial App",
+    "slug": "financial-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "financialapp",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android", "web"],
+    "assetBundlePatterns": ["**/*"],
+    "plugins": ["expo-dev-client", "expo-web-browser", "expo-secure-store"],
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
