@@ -1,26 +1,57 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { theme } from "../theme";
+import { TrendingUp, TrendingDown, PiggyBank, Percent } from "lucide-react-native";
+
 type Props = {
   label: string;
   value: string;
-  tone?: "positive" | "negative" | "neutral";
+  tone?: "positive" | "negative" | "neutral" | "info";
   helper?: string;
+  icon?: "income" | "expense" | "savings" | "rate";
 };
 
-export function KPICard({ label, value, tone = "neutral", helper }: Props) {
+export function KPICard({ label, value, tone = "neutral", helper, icon }: Props) {
+  function renderIcon() {
+    switch (icon) {
+      case "income":
+        return <TrendingUp color={theme.colors.success} size={18} />;
+      case "expense":
+        return <TrendingDown color={theme.colors.danger} size={18} />;
+      case "savings":
+        return <PiggyBank color={theme.colors.info} size={18} />;
+      case "rate":
+        return <Percent color={theme.colors.success} size={18} />;
+      default:
+        return null;
+    }
+  }
+
   return (
-    <View style={styles.card}>
-      <Text style={styles.label}>{label}</Text>
-      <Text
-        style={[
-          styles.value,
-          tone === "positive" && styles.positive,
-          tone === "negative" && styles.negative
-        ]}
-      >
-        {value}
-      </Text>
-      {helper ? <Text style={styles.helper}>{helper}</Text> : null}
+    <View
+      style={[
+        styles.card,
+        tone === "positive" && styles.cardPositive,
+        tone === "negative" && styles.cardNegative,
+        tone === "info" && styles.cardInfo
+      ]}
+    >
+      <View style={styles.topRow}>
+        <View style={[styles.iconBox, tone === "positive" && styles.iconBoxPositive, tone === "negative" && styles.iconBoxNegative, tone === "info" && styles.iconBoxInfo]}>
+          {renderIcon()}
+        </View>
+        {helper ? (
+          <View style={[styles.badge, tone === "positive" && styles.badgePositive, tone === "negative" && styles.badgeNegative, tone === "info" && styles.badgeInfo]}>
+            <Text style={[styles.badgeText, tone === "positive" && styles.badgeTextPositive, tone === "negative" && styles.badgeTextNegative, tone === "info" && styles.badgeTextInfo]}>
+              {helper}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.contentRow}>
+        <Text style={styles.label}>{label}</Text>
+        <Text style={styles.value}>{value}</Text>
+      </View>
     </View>
   );
 }
@@ -28,33 +59,93 @@ export function KPICard({ label, value, tone = "neutral", helper }: Props) {
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    minWidth: 150,
-    backgroundColor: "#f7f2ea",
-    borderRadius: 20,
-    padding: 16,
-    gap: 8
+    minWidth: 170,
+    backgroundColor: theme.colors.surface,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "transparent",
+    padding: 20,
+    gap: 16,
+    ...theme.shadows.soft
+  },
+  cardPositive: {
+    borderBottomWidth: 4,
+    borderBottomColor: theme.colors.successSoft
+  },
+  cardNegative: {
+    borderBottomWidth: 4,
+    borderBottomColor: theme.colors.dangerSoft
+  },
+  cardInfo: {
+    borderBottomWidth: 4,
+    borderBottomColor: theme.colors.infoSoft
+  },
+  topRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center"
+  },
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: theme.colors.surfaceMuted,
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  iconBoxPositive: {
+    backgroundColor: theme.colors.successSoft
+  },
+  iconBoxNegative: {
+    backgroundColor: theme.colors.dangerSoft
+  },
+  iconBoxInfo: {
+    backgroundColor: theme.colors.infoSoft
+  },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: theme.radii.pill,
+    backgroundColor: theme.colors.surfaceMuted
+  },
+  badgePositive: {
+    backgroundColor: theme.colors.successSoft
+  },
+  badgeNegative: {
+    backgroundColor: theme.colors.dangerSoft
+  },
+  badgeInfo: {
+    backgroundColor: theme.colors.infoSoft
+  },
+  badgeText: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 10,
+    textTransform: "uppercase",
+    letterSpacing: 0.5
+  },
+  badgeTextPositive: {
+    color: theme.colors.success
+  },
+  badgeTextNegative: {
+    color: theme.colors.danger
+  },
+  badgeTextInfo: {
+    color: theme.colors.info
+  },
+  contentRow: {
+    gap: 4
   },
   label: {
-    fontSize: 13,
-    color: "#736759",
+    fontFamily: "IBMPlexSans_600SemiBold",
+    fontSize: 11,
+    color: theme.colors.textSubtle,
     textTransform: "uppercase",
-    letterSpacing: 0.8,
-    fontWeight: "700"
+    letterSpacing: 1.2
   },
   value: {
-    fontSize: 28,
-    lineHeight: 32,
-    color: "#1b1712",
-    fontWeight: "900"
-  },
-  helper: {
-    fontSize: 13,
-    color: "#6d6256"
-  },
-  positive: {
-    color: "#1f7a5a"
-  },
-  negative: {
-    color: "#b33b2e"
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 24,
+    color: theme.colors.text,
+    fontWeight: "800"
   }
 });

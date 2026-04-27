@@ -1,23 +1,245 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
+import {
+  BriefcaseBusiness,
+  Calendar,
+  CarFront,
+  CircleDollarSign,
+  Gift,
+  GraduationCap,
+  HandCoins,
+  HeartPulse,
+  Home,
+  Plane,
+  Shield,
+  ShoppingBag,
+  Target,
+  TrendingUp,
+  Tv,
+  UtensilsCrossed,
+  Wallet,
+  Zap
+} from "lucide-react-native";
+import { useState, type ChangeEvent, type CSSProperties } from "react";
+import {
+  KeyboardTypeOptions,
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  View
+} from "react-native";
+
+import { triggerBouncyLayout } from "../utils/animations";
+import { theme } from "../theme";
 
 type InputProps = {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
+  keyboardType?: KeyboardTypeOptions;
+  inputMode?: TextInputProps["inputMode"];
+  maxLength?: number;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  rightAccessory?: React.ReactNode;
 };
 
-export function LabeledInput({ label, value, onChangeText, placeholder }: InputProps) {
+function formatDateISO(date: Date) {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseDateISO(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return new Date();
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const parsed = new Date(year, month, day);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+const webDateInputStyle: CSSProperties = {
+  width: "100%",
+  border: `1px solid ${theme.colors.border}`,
+  backgroundColor: theme.colors.surface,
+  borderRadius: 18,
+  padding: "14px 44px 14px 16px",
+  color: theme.colors.text,
+  fontSize: 15,
+  fontFamily: "IBMPlexSans_500Medium, sans-serif",
+  boxSizing: "border-box",
+  outline: "none",
+  boxShadow: "0 8px 16px rgba(140, 152, 171, 0.08)"
+};
+
+function getCategoryIcon(category: string) {
+  switch (category) {
+    case "Salary":
+      return CircleDollarSign;
+    case "Bonus":
+      return Wallet;
+    case "Freelance":
+      return BriefcaseBusiness;
+    case "Investment":
+      return TrendingUp;
+    case "Gift":
+      return Gift;
+    case "Other Income":
+      return HandCoins;
+    case "Housing":
+      return Home;
+    case "Food":
+      return UtensilsCrossed;
+    case "Transport":
+      return CarFront;
+    case "Utilities":
+      return Zap;
+    case "Insurance":
+      return Shield;
+    case "Healthcare":
+      return HeartPulse;
+    case "Shopping":
+      return ShoppingBag;
+    case "Entertainment":
+      return Tv;
+    case "Education":
+      return GraduationCap;
+    case "Travel":
+      return Plane;
+    case "Savings Goal":
+      return Target;
+    default:
+      return Wallet;
+  }
+}
+
+export function LabeledInput({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType,
+  inputMode,
+  maxLength,
+  autoCapitalize = "none",
+  rightAccessory
+}: InputProps) {
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        style={styles.input}
-        placeholderTextColor="#988d7f"
-      />
+      <View style={styles.inputWrap}>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          style={[styles.input, rightAccessory ? styles.inputWithAccessory : null]}
+          placeholderTextColor={theme.colors.textSubtle}
+          keyboardType={keyboardType}
+          inputMode={inputMode}
+          maxLength={maxLength}
+          autoCapitalize={autoCapitalize}
+        />
+        {rightAccessory ? (
+          <View style={styles.rightAccessory}>{rightAccessory}</View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+type DateFieldProps = {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  minimumDate?: Date;
+  maximumDate?: Date;
+};
+
+export function DateField({ label, value, onChange, minimumDate, maximumDate }: DateFieldProps) {
+  const [showIOSPicker, setShowIOSPicker] = useState(false);
+  const selectedDate = parseDateISO(value);
+
+  function handleDatePicked(date?: Date) {
+    if (!date) {
+      return;
+    }
+    onChange(formatDateISO(date));
+  }
+
+  function openPicker() {
+    if (Platform.OS === "android") {
+      DateTimePickerAndroid.open({
+        mode: "date",
+        value: selectedDate,
+        minimumDate,
+        maximumDate,
+        onChange: (event, date) => {
+          if (event.type === "set") {
+            handleDatePicked(date);
+          }
+        }
+      });
+      return;
+    }
+
+    if (Platform.OS === "ios") {
+      setShowIOSPicker((current) => !current);
+    }
+  }
+
+  if (Platform.OS === "web") {
+    return (
+      <View style={styles.field}>
+        <Text style={styles.label}>{label}</Text>
+        <View style={styles.webInputWrap}>
+          <input
+            type="date"
+            value={value}
+            min={minimumDate ? formatDateISO(minimumDate) : undefined}
+            max={maximumDate ? formatDateISO(maximumDate) : undefined}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
+            style={webDateInputStyle}
+          />
+          <View pointerEvents="none" style={styles.webCalendarIcon}>
+            <Calendar color={theme.colors.textSubtle} size={18} strokeWidth={2} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <Pressable onPress={openPicker} style={styles.input}>
+        <View style={styles.dateRow}>
+          <Text style={styles.dateValue}>{value}</Text>
+          <Calendar color={theme.colors.textSubtle} size={18} strokeWidth={2} />
+        </View>
+      </Pressable>
+
+      {Platform.OS === "ios" && showIOSPicker ? (
+        <View style={styles.iosPickerWrap}>
+          <DateTimePicker
+            mode="date"
+            value={selectedDate}
+            minimumDate={minimumDate}
+            maximumDate={maximumDate}
+            display="spinner"
+            onChange={(_, date) => handleDatePicked(date)}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -38,7 +260,10 @@ export function SegmentedField({ label, options, value, onChange }: SegmentedPro
           <Pressable
             key={option}
             style={[styles.segment, option === value && styles.segmentActive]}
-            onPress={() => onChange(option)}
+            onPress={() => {
+              triggerBouncyLayout();
+              onChange(option);
+            }}
           >
             <Text style={[styles.segmentLabel, option === value && styles.segmentLabelActive]}>
               {option}
@@ -50,22 +275,115 @@ export function SegmentedField({ label, options, value, onChange }: SegmentedPro
   );
 }
 
+type IconSegmentedProps = {
+  label: string;
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+};
+
+export function IconSegmentedField({ label, options, value, onChange }: IconSegmentedProps) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.iconSegmentWrap}
+      >
+        {options.map((option) => {
+          const isActive = option === value;
+          const Icon = getCategoryIcon(option);
+
+          return (
+            <Pressable
+              key={option}
+              onPress={() => {
+                triggerBouncyLayout();
+                onChange(option);
+              }}
+              style={[styles.iconSegment, isActive && styles.iconSegmentActive]}
+            >
+              <Icon
+                color={isActive ? theme.colors.surface : theme.colors.primary}
+                size={18}
+                strokeWidth={2.1}
+              />
+              {isActive ? <Text style={styles.iconSegmentLabel}>{option}</Text> : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   field: {
     gap: 8
   },
   label: {
-    color: "#594d41",
+    fontFamily: "IBMPlexSans_700Bold",
+    color: theme.colors.textMuted,
+    fontSize: 11,
+    textTransform: "uppercase",
+    letterSpacing: 1.4,
     fontWeight: "700"
   },
   input: {
+    fontFamily: "IBMPlexSans_500Medium",
     borderWidth: 1,
-    borderColor: "#e0d3c2",
-    backgroundColor: "#fcfaf6",
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: "#1e1813"
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    color: theme.colors.text,
+    fontSize: 15,
+    ...theme.shadows.soft
+  },
+  inputWrap: {
+    position: "relative",
+    justifyContent: "center"
+  },
+  inputWithAccessory: {
+    paddingRight: 48
+  },
+  rightAccessory: {
+    position: "absolute",
+    right: 8,
+    zIndex: 2,
+    justifyContent: "center",
+    alignItems: "center"
+  },
+  dateValue: {
+    fontFamily: "IBMPlexSans_500Medium",
+    color: theme.colors.text,
+    fontSize: 15,
+    paddingVertical: 2
+  },
+  dateRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12
+  },
+  iosPickerWrap: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 18,
+    overflow: "hidden",
+    backgroundColor: theme.colors.surface
+  },
+  webInputWrap: {
+    position: "relative"
+  },
+  webCalendarIcon: {
+    position: "absolute",
+    right: 14,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center"
   },
   segmentWrap: {
     flexDirection: "row",
@@ -73,19 +391,46 @@ const styles = StyleSheet.create({
     gap: 8
   },
   segment: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: "#efe5d7"
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: theme.radii.pill,
+    backgroundColor: theme.colors.surfaceRaised
   },
   segmentActive: {
-    backgroundColor: "#1f7a5a"
+    backgroundColor: theme.colors.primary
   },
   segmentLabel: {
-    color: "#64584c",
-    fontWeight: "700"
+    fontFamily: "IBMPlexSans_600SemiBold",
+    color: theme.colors.textMuted,
+    fontWeight: "700",
+    textTransform: "capitalize"
   },
   segmentLabelActive: {
-    color: "#fffdfa"
+    color: theme.colors.surface
+  },
+  iconSegmentWrap: {
+    gap: 10,
+    paddingRight: 8
+  },
+  iconSegment: {
+    minWidth: 48,
+    height: 48,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    backgroundColor: theme.colors.surfaceRaised,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 8
+  },
+  iconSegmentActive: {
+    backgroundColor: theme.colors.primary,
+    minWidth: 132,
+    ...theme.shadows.soft
+  },
+  iconSegmentLabel: {
+    fontFamily: "IBMPlexSans_600SemiBold",
+    color: theme.colors.surface,
+    fontWeight: "700"
   }
 });

@@ -1,11 +1,26 @@
 export type TransactionType = "income" | "expense";
 export type SyncStatus = "pending" | "synced" | "failed";
+export type SyncRunMode = "all_unsynced" | "failed_only";
+export type SyncRunStatus = "success" | "partial" | "failed" | "noop";
 
 export type SyncEntityMetadata = {
   syncStatus: SyncStatus;
   createdAt: string;
   updatedAt: string;
   lastSyncedAt?: string;
+};
+
+export type SyncHistoryEntry = {
+  id: string;
+  mode: SyncRunMode;
+  status: SyncRunStatus;
+  startedAt: string;
+  finishedAt: string;
+  transactionsAttempted: number;
+  budgetsAttempted: number;
+  transactionsExported: number;
+  budgetsExported: number;
+  message?: string;
 };
 
 export type Transaction = SyncEntityMetadata & {
@@ -15,6 +30,11 @@ export type Transaction = SyncEntityMetadata & {
   category: string;
   type: TransactionType;
   description?: string;
+};
+
+export type ReceiptItem = {
+  name: string;
+  price: number;
 };
 
 export type Budget = SyncEntityMetadata & {
@@ -30,7 +50,11 @@ export type SyncState = {
   spreadsheetUrl?: string;
   lastSyncAt?: string;
   lastSyncError?: string;
+  lastSyncMode?: SyncRunMode;
+  lastSyncStatus?: SyncRunStatus;
+  lastLocalMutationAt?: string;
   syncInProgress: boolean;
+  syncHistory: SyncHistoryEntry[];
 };
 
 export type KPIData = {

@@ -1,4 +1,4 @@
-{
+﻿{
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
@@ -7,5 +7,5 @@
       "@/*": ["src/*"]
     }
   },
-  "exclude": ["FinancialApp", "dist"]
+  "exclude": ["FinancialApp", "dist", "wealthconcierge"]
 }

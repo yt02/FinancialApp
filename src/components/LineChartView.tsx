@@ -1,5 +1,8 @@
-import { StyleSheet, Text, View } from "react-native";
-import Svg, { Path, Polyline } from "react-native-svg";
+﻿import { StyleSheet, Text, View } from "react-native";
+import { LineChart } from "react-native-gifted-charts";
+
+import { theme } from "../theme";
+import { useResponsive } from "../hooks/useResponsive";
 
 type Point = {
   label: string;
@@ -10,80 +13,129 @@ type Props = {
   data: Point[];
   color: string;
   suffix?: string;
+  variant?: "line" | "area";
+  height?: number;
+  widthOffset?: number;
 };
 
-export function LineChartView({ data, color, suffix = "" }: Props) {
+export function LineChartView({
+  data,
+  color,
+  suffix = "",
+  variant = "line",
+  height,
+  widthOffset = 140
+}: Props) {
+  const { width } = useResponsive();
+
   if (data.length < 2) {
     return <Text style={styles.empty}>Two or more months are needed to show a trend line.</Text>;
   }
 
   const values = data.map((point) => point.value);
   const max = Math.max(...values);
-  const min = Math.min(...values);
-  const range = max - min || 1;
-  const width = 280;
-  const height = 140;
+  const min = Math.min(...values, 0);
+  const yAxisMax = Math.max(1, Math.ceil(max * 1.15));
+  const yAxisMin = min < 0 ? Math.floor(min * 1.15) : 0;
 
-  const points = data
-    .map((point, index) => {
-      const x = (index / (data.length - 1)) * width;
-      const y = height - ((point.value - min) / range) * (height - 16) - 8;
-      return `${x},${y}`;
-    })
-    .join(" ");
+  const lineData = data.map((point) => ({
+    value: point.value,
+    labelComponent: () => (
+      <View style={styles.labelWrap}>
+        <Text style={styles.labelMonth}>{point.label}</Text>
+      </View>
+    ),
+    hideDataPoint: false
+  }));
+
+  const safeChartWidth = Math.min(Math.max(width - widthOffset, 240), 860);
+  const isArea = variant === "area";
 
   return (
     <View style={styles.wrap}>
-      <Svg width="100%" height="160" viewBox={`0 0 ${width} ${height + 20}`}>
-        <Path d={`M0 ${height} H${width}`} stroke="#d5c8b6" strokeWidth="1" />
-        <Polyline
-          points={points}
-          fill="none"
-          stroke={color}
-          strokeWidth="4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </Svg>
-
-      <View style={styles.labels}>
-        {data.map((point) => (
-          <View key={point.label} style={styles.labelItem}>
-            <Text style={styles.labelMonth}>{point.label}</Text>
-            <Text style={styles.labelValue}>
-              {point.value.toFixed(suffix === "%" ? 1 : 0)}
-              {suffix}
-            </Text>
-          </View>
-        ))}
-      </View>
+      <LineChart
+        data={lineData}
+        color={color}
+        thickness={3}
+        dataPointsColor={color}
+        dataPointsRadius={4}
+        curved
+        areaChart={isArea}
+        startFillColor={isArea ? color : undefined}
+        endFillColor={isArea ? color : undefined}
+        startOpacity={isArea ? 0.35 : 0}
+        endOpacity={isArea ? 0.02 : 0}
+        yAxisColor={theme.colors.border}
+        xAxisColor={theme.colors.border}
+        yAxisTextStyle={{
+          color: theme.colors.textSubtle,
+          fontFamily: "IBMPlexSans_400Regular",
+          fontSize: 10
+        }}
+        rulesColor={theme.colors.backgroundMuted}
+        hideRules={false}
+        width={safeChartWidth}
+        height={height}
+        yAxisLabelSuffix={suffix}
+        maxValue={yAxisMax}
+        mostNegativeValue={yAxisMin}
+        initialSpacing={24}
+        pointerConfig={{
+          pointerStripUptoDataPoint: true,
+          pointerStripColor: color,
+          pointerStripWidth: 2,
+          pointerColor: color,
+          radius: 6,
+          activatePointersOnLongPress: false,
+          autoAdjustPointerLabelPosition: true,
+          pointerLabelComponent: (items: Array<{ value: number }>) => {
+            const valString = `${items[0].value.toFixed(suffix === "%" ? 1 : 0)}${suffix}`;
+            return (
+              <View style={styles.tooltipBox}>
+                <Text style={styles.tooltipText}>{valString}</Text>
+              </View>
+            );
+          }
+        }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: 12
+    gap: 12,
+    marginLeft: -6
   },
   empty: {
-    color: "#726658"
+    fontFamily: "IBMPlexSans_400Regular",
+    color: theme.colors.textMuted
   },
-  labels: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 8
-  },
-  labelItem: {
-    alignItems: "center",
-    flex: 1
+  labelWrap: {
+    width: 40,
+    marginLeft: 16
   },
   labelMonth: {
-    color: "#726658",
-    fontSize: 12,
-    fontWeight: "700"
+    fontFamily: "IBMPlexSans_700Bold",
+    color: theme.colors.textSubtle,
+    fontSize: 10,
+    fontWeight: "700",
+    textAlign: "center"
   },
-  labelValue: {
-    color: "#1f1a15",
-    fontSize: 12
+  tooltipBox: {
+    backgroundColor: theme.colors.text,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    marginTop: -2,
+    marginLeft: -16
+  },
+  tooltipText: {
+    color: theme.colors.surface,
+    fontSize: 12,
+    fontFamily: "IBMPlexSans_700Bold",
+    fontWeight: "800"
   }
 });

@@ -1,16 +1,42 @@
-{
+﻿{
   "expo": {
     "name": "Financial App",
     "slug": "financial-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "financialapp",
+    "scheme": "com.yt02.financialapp",
     "userInterfaceStyle": "light",
-    "platforms": ["ios", "android", "web"],
-    "assetBundlePatterns": ["**/*"],
-    "plugins": ["expo-dev-client", "expo-web-browser", "expo-secure-store"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "plugins": [
+      "expo-dev-client",
+      "expo-secure-store",
+      "@react-native-community/datetimepicker",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Financial App to access your photos so you can import receipts and transaction screenshots.",
+          "cameraPermission": "Allow Financial App to use your camera so you can scan receipts into transactions."
+        }
+      ]
+    ],
     "web": {
       "bundler": "metro"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f372f01d-fcee-436a-a684-480c85b25ddf"
+      }
+    },
+    "android": {
+      "package": "com.yt02.financialapp"
     }
   }
 }

@@ -86,7 +86,8 @@ function getMonthTimestamp(month: string) {
 function createSyncState(): SyncState {
   return {
     googleConnected: false,
-    syncInProgress: false
+    syncInProgress: false,
+    syncHistory: []
   };
 }
 
@@ -197,32 +198,51 @@ export const useFinanceStore = create<FinanceState>()(
       syncState: createSyncState(),
       setSelectedMonth: (month) => set({ selectedMonth: month }),
       addTransaction: (draft) =>
-        set((state) => ({
-          transactions: [
-            createPendingTransaction({ id: createId("tx"), ...draft }),
-            ...state.transactions
-          ]
-        })),
+        set((state) => {
+          const mutationAt = getTimestamp();
+          return {
+            transactions: [
+              createPendingTransaction({ id: createId("tx"), ...draft }),
+              ...state.transactions
+            ],
+            syncState: {
+              ...state.syncState,
+              lastLocalMutationAt: mutationAt
+            }
+          };
+        }),
       updateTransaction: (id, draft) =>
-        set((state) => ({
-          transactions: state.transactions.map((transaction) =>
-            transaction.id === id
-              ? {
-                  ...transaction,
-                  ...draft,
-                  syncStatus: "pending",
-                  updatedAt: getTimestamp(),
-                  lastSyncedAt: undefined
-                }
-              : transaction
-          )
-        })),
+        set((state) => {
+          const mutationAt = getTimestamp();
+          return {
+            transactions: state.transactions.map((transaction) =>
+              transaction.id === id
+                ? {
+                    ...transaction,
+                    ...draft,
+                    syncStatus: "pending",
+                    updatedAt: mutationAt,
+                    lastSyncedAt: undefined
+                  }
+                : transaction
+            ),
+            syncState: {
+              ...state.syncState,
+              lastLocalMutationAt: mutationAt
+            }
+          };
+        }),
       deleteTransaction: (id) =>
         set((state) => ({
-          transactions: state.transactions.filter((transaction) => transaction.id !== id)
+          transactions: state.transactions.filter((transaction) => transaction.id !== id),
+          syncState: {
+            ...state.syncState,
+            lastLocalMutationAt: getTimestamp()
+          }
         })),
       addBudget: (draft) =>
         set((state) => {
+          const mutationAt = getTimestamp();
           const existing = state.budgets.find(
             (budget) => budget.month === draft.month && budget.category === draft.category
           );
@@ -235,35 +255,54 @@ export const useFinanceStore = create<FinanceState>()(
                       ...budget,
                       amount: draft.amount,
                       syncStatus: "pending",
-                      updatedAt: getTimestamp(),
+                      updatedAt: mutationAt,
                       lastSyncedAt: undefined
                     }
                   : budget
-              )
+              ),
+              syncState: {
+                ...state.syncState,
+                lastLocalMutationAt: mutationAt
+              }
             };
           }
 
           return {
-            budgets: [createPendingBudget({ id: createId("budget"), ...draft }), ...state.budgets]
+            budgets: [createPendingBudget({ id: createId("budget"), ...draft }), ...state.budgets],
+            syncState: {
+              ...state.syncState,
+              lastLocalMutationAt: mutationAt
+            }
           };
         }),
       updateBudget: (id, draft) =>
-        set((state) => ({
-          budgets: state.budgets.map((budget) =>
-            budget.id === id
-              ? {
-                  ...budget,
-                  ...draft,
-                  syncStatus: "pending",
-                  updatedAt: getTimestamp(),
-                  lastSyncedAt: undefined
-                }
-              : budget
-          )
-        })),
+        set((state) => {
+          const mutationAt = getTimestamp();
+          return {
+            budgets: state.budgets.map((budget) =>
+              budget.id === id
+                ? {
+                    ...budget,
+                    ...draft,
+                    syncStatus: "pending",
+                    updatedAt: mutationAt,
+                    lastSyncedAt: undefined
+                  }
+                : budget
+            ),
+            syncState: {
+              ...state.syncState,
+              lastLocalMutationAt: mutationAt
+            }
+          };
+        }),
       deleteBudget: (id) =>
         set((state) => ({
-          budgets: state.budgets.filter((budget) => budget.id !== id)
+          budgets: state.budgets.filter((budget) => budget.id !== id),
+          syncState: {
+            ...state.syncState,
+            lastLocalMutationAt: getTimestamp()
+          }
         })),
       markTransactionsSynced: (ids, syncedAt = getTimestamp()) =>
         set((state) => ({
@@ -276,13 +315,7 @@ export const useFinanceStore = create<FinanceState>()(
                   updatedAt: transaction.updatedAt
                 }
               : transaction
-          ),
-          syncState: {
-            ...state.syncState,
-            lastSyncAt: syncedAt,
-            lastSyncError: undefined,
-            syncInProgress: false
-          }
+          )
         })),
       markBudgetsSynced: (ids, syncedAt = getTimestamp()) =>
         set((state) => ({
@@ -295,13 +328,7 @@ export const useFinanceStore = create<FinanceState>()(
                   updatedAt: budget.updatedAt
                 }
               : budget
-          ),
-          syncState: {
-            ...state.syncState,
-            lastSyncAt: syncedAt,
-            lastSyncError: undefined,
-            syncInProgress: false
-          }
+          )
         })),
       markTransactionsFailed: (ids) =>
         set((state) => ({
@@ -312,11 +339,7 @@ export const useFinanceStore = create<FinanceState>()(
                   syncStatus: "failed"
                 }
               : transaction
-          ),
-          syncState: {
-            ...state.syncState,
-            syncInProgress: false
-          }
+          )
         })),
       markBudgetsFailed: (ids) =>
         set((state) => ({
@@ -327,11 +350,7 @@ export const useFinanceStore = create<FinanceState>()(
                   syncStatus: "failed"
                 }
               : budget
-          ),
-          syncState: {
-            ...state.syncState,
-            syncInProgress: false
-          }
+          )
         })),
       setSyncState: (patch) =>
         set((state) => ({
@@ -343,18 +362,46 @@ export const useFinanceStore = create<FinanceState>()(
     }),
     {
       name: "financial-app-store",
-      version: 1,
+      // ─── MIGRATION CONTRACT ────────────────────────────────────────────────────
+      // Bump `version` by 1 every time the shape of `transactions`, `budgets`,
+      // or `syncState` changes in a way that is not backward-compatible.
+      // Add a new case to the switch below for each version increment so that
+      // older persisted data is upgraded correctly without data loss.
+      //
+      // Current version history:
+      //   v1 → v2  Added syncStatus / createdAt / updatedAt / lastSyncedAt fields
+      //             to Transaction and Budget. normalizeTransaction /
+      //             normalizeBudget back-fills missing fields.
+      // ──────────────────────────────────────────────────────────────────────────
+      version: 2,
       storage: createJSONStorage(() => AsyncStorage),
-      migrate: (persistedState) => {
+      migrate: (persistedState, version) => {
         const state = (persistedState ?? {}) as PersistedFinanceState;
+
+        // Apply version-specific migrations in sequence.
+        // Add a new case here (and bump `version` above) for future schema changes.
+        switch (version) {
+          case 1:
+          // v1 → v2: syncStatus / timestamp fields added to entities.
+          // Falls through to the common normalisation step below.
+          // eslint-disable-next-line no-fallthrough
+          default:
+            break;
+        }
 
         return {
           ...state,
           transactions: (state.transactions ?? seedTransactions).map(normalizeTransaction),
           budgets: (state.budgets ?? seedBudgets).map(normalizeBudget),
           syncState: {
+            // Start from safe defaults …
             ...createSyncState(),
-            ...state.syncState
+            // … then restore whatever was actually persisted (preserves
+            // googleConnected, spreadsheetId, syncHistory, lastSyncAt, etc.) …
+            ...state.syncState,
+            // … but always reset transient flags that must not survive a restart.
+            syncInProgress: false,
+            lastSyncError: undefined
           }
         };
       }

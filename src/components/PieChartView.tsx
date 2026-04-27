@@ -1,59 +1,91 @@
+import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import Svg, { Circle, G } from "react-native-svg";
+import { PieChart } from "react-native-gifted-charts";
 
 import { CategorySpend } from "../types/finance";
+import { theme } from "../theme";
 import { formatCurrency } from "../utils/finance";
 
-const COLORS = ["#1f7a5a", "#d36c3d", "#365c8d", "#e2a63b", "#8b5cf6", "#b33b2e"];
+const PALETTE = ["#465E90", "#AEC6FF", "#7A91BC", "#D98A18", "#159A63", "#D84B5B"];
 
 type Props = {
   data: CategorySpend[];
 };
 
+type PieItem = {
+  value: number;
+  color: string;
+  itemData: CategorySpend;
+};
+
+type ActiveItem = {
+  itemData: CategorySpend;
+} | null;
+
 export function PieChartView({ data }: Props) {
+  const [activeItem, setActiveItem] = useState<ActiveItem>(null);
+
   const total = data.reduce((sum, item) => sum + item.amount, 0);
-  const radius = 52;
-  const circumference = 2 * Math.PI * radius;
-  let startOffset = 0;
+
+  const currentCategory = activeItem?.itemData.category ?? "Total";
+  const displayLabel =
+    currentCategory.length > 12 ? `${currentCategory.slice(0, 12)}...` : currentCategory;
+  const displayValue = formatCurrency(activeItem ? activeItem.itemData.amount : total).replace(
+    "RM ",
+    "RM"
+  );
+
+  // Must be memoised — gifted-charts calls this inside its own render cycle.
+  // An inline arrow would create a new reference every render and trigger an
+  // internal setState loop inside PieChart → "Maximum update depth exceeded".
+  const CenterLabel = useCallback(
+    () => (
+      <View style={styles.centerLabel}>
+        <Text style={styles.centerLabelTop}>{displayLabel.toUpperCase()}</Text>
+        <Text style={styles.centerLabelBottom}>{displayValue}</Text>
+      </View>
+    ),
+    [displayLabel, displayValue]
+  );
 
   if (!data.length || total === 0) {
     return <Text style={styles.empty}>Add some expenses to see the category breakdown.</Text>;
   }
 
+  const pieData: PieItem[] = data.slice(0, 6).map((item, index) => ({
+    value: item.share * 100,
+    color: PALETTE[index % PALETTE.length] ?? PALETTE[0],
+    itemData: item
+  }));
+
   return (
     <View style={styles.container}>
-      <Svg width={140} height={140} viewBox="0 0 140 140">
-        <G rotation="-90" origin="70, 70">
-          {data.slice(0, 6).map((item, index) => {
-            const dash = circumference * item.share;
-            const circle = (
-              <Circle
-                key={item.category}
-                cx="70"
-                cy="70"
-                r={radius}
-                fill="transparent"
-                stroke={COLORS[index % COLORS.length]}
-                strokeWidth="22"
-                strokeDasharray={`${dash} ${circumference - dash}`}
-                strokeDashoffset={-startOffset}
-                strokeLinecap="butt"
-              />
-            );
-            startOffset += dash;
-            return circle;
-          })}
-        </G>
-      </Svg>
+      <View style={styles.chartWrap}>
+        <PieChart
+          donut
+          radius={84}
+          innerRadius={60}
+          data={pieData}
+          innerCircleColor={theme.colors.surface}
+          focusOnPress
+          onPress={(item: PieItem) => setActiveItem(item)}
+          centerLabelComponent={CenterLabel}
+        />
+      </View>
 
       <View style={styles.legendList}>
-        {data.slice(0, 5).map((item, index) => (
+        {data.slice(0, 6).map((item, index) => (
           <View key={item.category} style={styles.legendItem}>
-            <View style={[styles.swatch, { backgroundColor: COLORS[index % COLORS.length] }]} />
+            <View
+              style={[
+                styles.swatch,
+                { backgroundColor: PALETTE[index % PALETTE.length] ?? PALETTE[0] }
+              ]}
+            />
             <View style={styles.legendCopy}>
               <Text style={styles.legendCategory}>{item.category}</Text>
               <Text style={styles.legendValue}>
-                {formatCurrency(item.amount)} - {(item.share * 100).toFixed(0)}%
+                {formatCurrency(item.amount)} - {(item.share * 100).toFixed(1)}%
               </Text>
             </View>
           </View>
@@ -65,11 +97,35 @@ export function PieChartView({ data }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    gap: 16,
+    gap: 18,
     alignItems: "center"
   },
+  chartWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+    height: 190
+  },
+  centerLabel: {
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 2
+  },
+  centerLabelTop: {
+    fontSize: 11,
+    color: theme.colors.textSubtle,
+    fontFamily: "IBMPlexSans_700Bold",
+    fontWeight: "700",
+    letterSpacing: 1.1
+  },
+  centerLabelBottom: {
+    fontSize: 14,
+    color: theme.colors.text,
+    fontFamily: "IBMPlexSans_700Bold",
+    fontWeight: "800"
+  },
   empty: {
-    color: "#726658"
+    fontFamily: "IBMPlexSans_400Regular",
+    color: theme.colors.textMuted
   },
   legendList: {
     width: "100%",
@@ -78,7 +134,13 @@ const styles = StyleSheet.create({
   legendItem: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10
+    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border
   },
   swatch: {
     width: 12,
@@ -89,11 +151,13 @@ const styles = StyleSheet.create({
     flex: 1
   },
   legendCategory: {
+    fontFamily: "IBMPlexSans_700Bold",
     fontWeight: "700",
-    color: "#1f1a15"
+    color: theme.colors.text
   },
   legendValue: {
-    color: "#726658",
+    fontFamily: "IBMPlexSans_400Regular",
+    color: theme.colors.textMuted,
     fontSize: 13
   }
 });

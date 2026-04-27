@@ -1,0 +1,252 @@
+FINANCIAL APP - FULL IMPLEMENTATION PLAN (UPDATED FOR CURRENT PROJECT)
+
+Last updated: 2026-04-05
+Project root: D:\FinancialApp
+
+=====================================================
+1. PURPOSE
+=====================================================
+
+This document is the master implementation plan aligned to the current Expo React Native codebase.
+It preserves the long-term product vision while reflecting what is already implemented.
+
+Guiding principle:
+- Keep local-first reliability in the app.
+- Add Google Sheets as export/sync layer first.
+- Expand to backend/cloud architecture in later phases without rewriting core business logic.
+
+=====================================================
+2. CURRENT ARCHITECTURE (AS-IS)
+=====================================================
+
+App stack:
+- Expo SDK 54
+- React Native 0.81
+- TypeScript
+- Zustand state store + persist middleware
+- AsyncStorage for local app data
+- expo-secure-store for auth token/session state
+- @react-native-google-signin/google-signin for native Google auth
+
+Current data flow:
+- User actions -> Zustand store -> AsyncStorage persistence
+- Manual sync -> Google auth token -> Google Sheets API append
+
+Current app is:
+- Offline-capable for core finance tracking
+- Manual append-only export to Google Sheets
+- No backend dependency for normal app usage
+
+=====================================================
+3. CURRENTLY IMPLEMENTED (COMPLETED)
+=====================================================
+
+3.1 Core finance features
+- Transactions CRUD
+- Budgets CRUD
+- Dashboard KPIs and insights
+- Category and trend analytics views
+
+3.2 Sync metadata and state model
+- Transaction/Budget sync fields:
+  - syncStatus
+  - createdAt
+  - updatedAt
+  - lastSyncedAt
+- App sync state fields:
+  - googleConnected
+  - spreadsheetId
+  - spreadsheetUrl
+  - lastSyncAt
+  - lastSyncError
+  - syncInProgress
+
+3.3 Google authentication
+- Native Google Sign-In integration completed
+- Connected account restore on app startup
+- Secure token/session persistence via expo-secure-store
+
+3.4 Google Sheets sync layer
+- Spreadsheet auto-create on first sync
+- Required tabs ensured:
+  - Transactions
+  - Budgets
+  - Metadata
+- Header rows managed
+- Pending transactions and budgets appended
+- Sync metadata row appended on each sync
+- Local items marked synced/failed after API outcomes
+
+3.5 Dashboard sync UX
+- Connect Google / Disconnect Google
+- Sync to Sheets (manual trigger)
+- Open Sheet shortcut
+- Pending item counts
+- Last sync status and error display
+
+=====================================================
+4. CURRENT PROJECT GAPS (WHAT IS MISSING)
+=====================================================
+
+These are the gaps between current implementation and a production-grade system.
+
+4.1 Sync reliability gaps
+- No token refresh strategy for long-lived sessions.
+- No exponential backoff or retry policy.
+- No chunked/batched upload strategy for very large datasets.
+- No network-aware sync queue (offline retry queue).
+
+4.2 Data integrity gaps
+- Sync is append-only and does not support update/delete reconciliation.
+- No remote duplicate detection beyond local syncStatus gating.
+- No conflict strategy for multi-device edits.
+
+4.3 UX and operations gaps
+- No dedicated sync history screen.
+- No "sync failed only" action.
+- No periodic background sync.
+- Limited operational diagnostics for support/troubleshooting.
+
+4.4 QA and engineering gaps
+- No automated tests for auth/sync services.
+- No integration test harness for Google API behavior.
+- No formal telemetry/event logging for sync outcomes.
+
+4.5 Platform and security hardening gaps
+- Need final production credential rotation process.
+- Need explicit incident plan for revoked/scoped-down tokens.
+- Need release checklist for Expo dev/prod build differences.
+
+=====================================================
+5. NON-DOWNGRADED TARGET ARCHITECTURE (TO-BE)
+=====================================================
+
+Phase-based target keeps current local-first app while allowing future cloud expansion.
+
+Stage A (current baseline):
+- Local-first mobile app + manual Google Sheets export.
+
+Stage B (near term hardening):
+- Resilient sync engine
+- Better failure handling
+- Better sync observability
+
+Stage C (cloud-ready path):
+- Optional backend introduced for:
+  - account-level multi-device sync
+  - server-side reconciliation
+  - analytics pre-aggregation
+  - role-based admin operations
+- Google Sheets can remain as:
+  - admin configuration surface
+  - export/reporting sink
+
+This keeps the implementation plan upgraded, not reduced.
+
+=====================================================
+6. PHASE PLAN (UPDATED)
+=====================================================
+
+PHASE 1 - FOUNDATION (DONE)
+- Local finance domain model
+- Persisted Zustand store
+- Dashboard + analytics baseline
+
+PHASE 2 - GOOGLE AUTH (DONE)
+- Native Google sign-in
+- Secure auth state storage
+
+PHASE 3 - MANUAL SHEETS SYNC (DONE)
+- Spreadsheet creation and structure
+- Append transactions/budgets/metadata
+- Sync controls in Dashboard
+
+PHASE 4 - RELIABILITY HARDENING (NEXT)
+- Add retry with backoff policy
+- Add chunked append for large payloads
+- Improve error categorization and user actions
+- Add refresh-token/session-expiry handling strategy
+
+PHASE 5 - OPERATIONAL UX (NEXT)
+- Sync history panel
+- Failed-only resync action
+- Better sync state visibility per entity
+- Modify Data Visualization (Chart) (Suggest: Google Chart)
+- Modify UI for User Input (Date Selector, Amount will jump numeric keyboard only)
+
+
+PHASE 6 - QUALITY & TESTING (NEXT)
+- Unit tests for googleAuth/googleSheets/syncEngine
+- Integration smoke tests for sync lifecycle
+- Regression checks for store migration behavior
+
+PHASE 7 - ADVANCED CAPABILITIES (FUTURE)
+- Optional auto-sync after mutations
+- Optional background sync
+- Optional cloud backend for multi-device source-of-truth
+
+PHASE 8 - ANALYTICS + AI EXPANSION (FUTURE)
+- Advanced trend detection and anomaly rules
+- Optional AI-driven insight generation
+- Optional backend analytics pipeline for heavy computations
+
+=====================================================
+7. IMPLEMENTATION PRIORITIES (IMMEDIATE NEXT WORK)
+=====================================================
+
+Priority 1:
+- Implement robust retry/backoff and chunking in sync engine.
+
+Priority 2:
+- Add failed-only resync flow and sync history visibility.
+
+Priority 3:
+- Add tests around auth restore, spreadsheet provisioning, and partial-failure behavior.
+
+=====================================================
+8. FILE MAP (CURRENT REFERENCE)
+=====================================================
+
+Core data and store:
+- src/types/finance.ts
+- src/store/useFinanceStore.ts
+
+Google integration:
+- src/services/googleAuth.ts
+- src/services/googleSheets.ts
+- src/services/syncEngine.ts
+
+UI integration:
+- src/screens/DashboardScreen.tsx
+
+Build and config:
+- app.json
+- eas.json
+- package.json
+
+=====================================================
+9. DELIVERY RULES
+=====================================================
+
+Rules that remain unchanged:
+- Do not break local-first behavior.
+- Do not block core usage on Google API availability.
+- Only mark records synced after successful append.
+- Keep implementation incrementally deployable.
+- Prefer additive architecture changes over disruptive rewrites.
+
+=====================================================
+10. SUCCESS CRITERIA
+=====================================================
+
+Current success:
+- User can connect Google and export pending data to a created/reused sheet.
+
+Next success:
+- Sync remains stable under auth expiry, network failures, and large datasets.
+- User can recover quickly from failed sync without data loss.
+- Plan remains extensible for backend/cloud scale-up.
+
+=====================================================
+END OF UPDATED FULL IMPLEMENTATION PLAN
+=====================================================

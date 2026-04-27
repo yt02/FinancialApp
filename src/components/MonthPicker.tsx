@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+﻿import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { theme } from "../theme";
 import { formatMonthLabel } from "../utils/date";
 
 type Props = {
@@ -11,17 +12,18 @@ type Props = {
 export function MonthPicker({ months, selectedMonth, onChange }: Props) {
   return (
     <View style={styles.wrap}>
-      {months.map((month) => (
-        <Pressable
-          key={month}
-          onPress={() => onChange(month)}
-          style={[styles.pill, month === selectedMonth && styles.pillActive]}
-        >
-          <Text style={[styles.label, month === selectedMonth && styles.labelActive]}>
-            {formatMonthLabel(month)}
-          </Text>
-        </Pressable>
-      ))}
+      {months.map((month) => {
+        const isActive = month === selectedMonth;
+        return (
+          <Pressable
+            key={month}
+            onPress={() => onChange(month)}
+            style={[styles.pill, isActive && styles.pillActive]}
+          >
+            <Text style={[styles.label, isActive && styles.labelActive]}>{formatMonthLabel(month)}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -33,19 +35,24 @@ const styles = StyleSheet.create({
     gap: 8
   },
   pill: {
-    borderRadius: 999,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    backgroundColor: "#efe5d7"
+    borderRadius: theme.radii.pill,
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.soft
   },
   pillActive: {
-    backgroundColor: "#d36c3d"
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary
   },
   label: {
-    color: "#614f41",
+    fontFamily: "IBMPlexSans_600SemiBold",
+    color: theme.colors.textMuted,
     fontWeight: "700"
   },
   labelActive: {
-    color: "#fff9f5"
+    color: theme.colors.surface
   }
 });

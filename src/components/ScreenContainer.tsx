@@ -1,5 +1,7 @@
-import { PropsWithChildren } from "react";
+﻿import { PropsWithChildren } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
+
+import { theme } from "../theme";
 
 type Props = PropsWithChildren<{
   padded?: boolean;
@@ -18,12 +20,15 @@ export function ScreenContainer({ children, padded = true }: Props) {
 
 const styles = StyleSheet.create({
   content: {
-    paddingBottom: 48
+    paddingBottom: 128
   },
   padded: {
-    paddingTop: 8
+    paddingTop: 4
   },
   inner: {
-    gap: 16
+    width: "100%",
+    maxWidth: 1220,
+    alignSelf: "center",
+    gap: 20
   }
 });
