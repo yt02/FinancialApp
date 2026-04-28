@@ -6,7 +6,7 @@ const { create }: typeof import("zustand") = require("zustand/index.js");
 const { createJSONStorage, persist }: typeof import("zustand/middleware") = require("zustand/middleware.js");
 
 import { EXPENSE_CATEGORIES } from "../constants/categories";
-import { Budget, SyncState, Transaction, TransactionType } from "../types/finance";
+import { Budget, CustomCategory, SyncState, Transaction, TransactionType } from "../types/finance";
 import { getCurrentDateISO, getMonthKey } from "../utils/date";
 
 type TransactionDraft = {
@@ -27,6 +27,7 @@ type FinanceState = {
   selectedMonth: string;
   transactions: Transaction[];
   budgets: Budget[];
+  customCategories: CustomCategory[];
   syncState: SyncState;
   setSelectedMonth: (month: string) => void;
   addTransaction: (draft: TransactionDraft) => void;
@@ -35,6 +36,9 @@ type FinanceState = {
   addBudget: (draft: BudgetDraft) => void;
   updateBudget: (id: string, draft: BudgetDraft) => void;
   deleteBudget: (id: string) => void;
+  addCustomCategory: (draft: Omit<CustomCategory, "id">) => void;
+  updateCustomCategory: (id: string, draft: Omit<CustomCategory, "id">) => void;
+  deleteCustomCategory: (id: string) => void;
   markTransactionsSynced: (ids: string[], syncedAt?: string) => void;
   markBudgetsSynced: (ids: string[], syncedAt?: string) => void;
   markTransactionsFailed: (ids: string[]) => void;
@@ -51,6 +55,7 @@ type StoredBudget = Omit<Budget, "syncStatus" | "createdAt" | "updatedAt" | "las
 type PersistedFinanceState = Partial<Omit<FinanceState, keyof FinanceActions>> & {
   transactions?: StoredTransaction[];
   budgets?: StoredBudget[];
+  customCategories?: CustomCategory[];
   syncState?: Partial<SyncState>;
 };
 
@@ -62,6 +67,9 @@ type FinanceActions = {
   addBudget: FinanceState["addBudget"];
   updateBudget: FinanceState["updateBudget"];
   deleteBudget: FinanceState["deleteBudget"];
+  addCustomCategory: FinanceState["addCustomCategory"];
+  updateCustomCategory: FinanceState["updateCustomCategory"];
+  deleteCustomCategory: FinanceState["deleteCustomCategory"];
   markTransactionsSynced: FinanceState["markTransactionsSynced"];
   markBudgetsSynced: FinanceState["markBudgetsSynced"];
   markTransactionsFailed: FinanceState["markTransactionsFailed"];
@@ -195,6 +203,7 @@ export const useFinanceStore = create<FinanceState>()(
       selectedMonth: currentMonth,
       transactions: seedTransactions,
       budgets: seedBudgets,
+      customCategories: [],
       syncState: createSyncState(),
       setSelectedMonth: (month) => set({ selectedMonth: month }),
       addTransaction: (draft) =>
@@ -304,6 +313,23 @@ export const useFinanceStore = create<FinanceState>()(
             lastLocalMutationAt: getTimestamp()
           }
         })),
+      addCustomCategory: (draft) =>
+        set((state) => ({
+          customCategories: [
+            ...state.customCategories,
+            { id: createId("cat"), ...draft }
+          ]
+        })),
+      updateCustomCategory: (id, draft) =>
+        set((state) => ({
+          customCategories: state.customCategories.map((cat) =>
+            cat.id === id ? { ...cat, ...draft } : cat
+          )
+        })),
+      deleteCustomCategory: (id) =>
+        set((state) => ({
+          customCategories: state.customCategories.filter((cat) => cat.id !== id)
+        })),
       markTransactionsSynced: (ids, syncedAt = getTimestamp()) =>
         set((state) => ({
           transactions: state.transactions.map((transaction) =>
@@ -372,8 +398,9 @@ export const useFinanceStore = create<FinanceState>()(
       //   v1 → v2  Added syncStatus / createdAt / updatedAt / lastSyncedAt fields
       //             to Transaction and Budget. normalizeTransaction /
       //             normalizeBudget back-fills missing fields.
+      //   v2 → v3  Added customCategories array (persisted). Back-fills to [].
       // ──────────────────────────────────────────────────────────────────────────
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => AsyncStorage),
       migrate: (persistedState, version) => {
         const state = (persistedState ?? {}) as PersistedFinanceState;
@@ -393,6 +420,7 @@ export const useFinanceStore = create<FinanceState>()(
           ...state,
           transactions: (state.transactions ?? seedTransactions).map(normalizeTransaction),
           budgets: (state.budgets ?? seedBudgets).map(normalizeBudget),
+          customCategories: state.customCategories ?? [],
           syncState: {
             // Start from safe defaults …
             ...createSyncState(),

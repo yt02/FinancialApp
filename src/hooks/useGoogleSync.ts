@@ -211,22 +211,34 @@ export function useGoogleSync(): GoogleSyncState {
       const summary = await syncPendingDataToGoogleSheets(mode);
       if (!isMounted.current) return;
 
+      const deletedTx = summary.transactionsDeleted ?? 0;
+      const deletedBgt = summary.budgetsDeleted ?? 0;
+      const deletionSuffix =
+        deletedTx > 0 || deletedBgt > 0
+          ? ` Removed ${deletedTx} tx · ${deletedBgt} budget rows from sheet.`
+          : "";
+
       if (summary.status === "failed") {
         setSyncNotice(summary.message ?? "Sync failed.");
         return;
       }
       if (summary.status === "partial") {
         setSyncNotice(
-          `Partial sync. Exported ${summary.transactionsExported}/${summary.transactionsAttempted} transactions and ${summary.budgetsExported}/${summary.budgetsAttempted} budgets.`
+          `Partial sync. Uploaded ${summary.transactionsExported}/${summary.transactionsAttempted} tx · ${summary.budgetsExported}/${summary.budgetsAttempted} budgets.${deletionSuffix}`
         );
         return;
       }
       if (summary.status === "noop") {
-        setSyncNotice(summary.message ?? "No records matched this sync mode.");
+        setSyncNotice("Everything is up to date — no changes to sync.");
         return;
       }
+      // success
+      const uploadPart =
+        summary.transactionsExported > 0 || summary.budgetsExported > 0
+          ? `Uploaded ${summary.transactionsExported} tx · ${summary.budgetsExported} budgets.`
+          : "";
       setSyncNotice(
-        `Sync complete. Exported ${summary.transactionsExported} transactions and ${summary.budgetsExported} budgets.`
+        [uploadPart, deletionSuffix.trim()].filter(Boolean).join(" ") || "Sync complete."
       );
     } catch (error: unknown) {
       if (!isMounted.current) return;

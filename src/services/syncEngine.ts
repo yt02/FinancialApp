@@ -11,6 +11,7 @@ import {
   appendTransactions,
   createSpreadsheet,
   ensureSpreadsheetStructure,
+  reconcileSheetDeletions,
   writeSummarySheet
 } from "./googleSheets";
 import { getGoogleAuthErrorMessage, restoreGoogleAuthState } from "./googleAuth";
@@ -29,6 +30,10 @@ export type SyncSummary = {
   budgetsAttempted: number;
   transactionsExported: number;
   budgetsExported: number;
+  /** Number of stale rows removed from the Transactions sheet (locally deleted records) */
+  transactionsDeleted: number;
+  /** Number of stale rows removed from the Budgets sheet (locally deleted records) */
+  budgetsDeleted: number;
   message?: string;
 };
 
@@ -47,6 +52,8 @@ function toSyncHistoryEntry(summary: SyncSummary): SyncHistoryEntry {
     budgetsAttempted: summary.budgetsAttempted,
     transactionsExported: summary.transactionsExported,
     budgetsExported: summary.budgetsExported,
+    transactionsDeleted: summary.transactionsDeleted,
+    budgetsDeleted: summary.budgetsDeleted,
     message: summary.message
   };
 }
@@ -116,45 +123,29 @@ export async function syncPendingDataToGoogleSheets(
   const budgetIds = candidatesBudgets.map((budget) => budget.id);
   const startedAt = new Date().toISOString();
 
+  // ── Snapshot local IDs before any mutations (used for deletion reconciliation)
+  const localTransactionIds = new Set(store.transactions.map((t) => t.id));
+  const localBudgetIds = new Set(store.budgets.map((b) => b.id));
+
   store.setSyncState({
     syncInProgress: true,
     lastSyncError: undefined,
     lastSyncMode: mode
   });
 
-  if (!transactionIds.length && !budgetIds.length) {
-    const finishedAt = new Date().toISOString();
-    const summary: SyncSummary = {
-      mode,
-      status: "noop",
-      startedAt,
-      finishedAt,
-      spreadsheetId: store.syncState.spreadsheetId,
-      spreadsheetUrl: store.syncState.spreadsheetUrl,
-      transactionsAttempted: 0,
-      budgetsAttempted: 0,
-      transactionsExported: 0,
-      budgetsExported: 0,
-      message:
-        mode === "failed_only"
-          ? "No failed records to retry."
-          : "No unsynced records were found."
-    };
-
-    store.setSyncState({
-      syncInProgress: false,
-      lastSyncError: undefined,
-      lastSyncStatus: "noop"
-    });
-    appendSyncHistory(summary);
-    return summary;
-  }
-
   let spreadsheetId: string | undefined;
   let spreadsheetUrl: string | undefined;
   let transactionsExported = 0;
   let budgetsExported = 0;
+  let transactionsDeleted = 0;
+  let budgetsDeleted = 0;
   const errors: string[] = [];
+
+  // Whether there are any new / updated records to push this run.
+  // Even when this is false we still run deletion reconciliation — the user may
+  // have only deleted records since the last sync.
+  const hasNothingToUpload = !transactionIds.length && !budgetIds.length;
+
 
   try {
     const spreadsheet = await resolveSpreadsheet();
@@ -188,12 +179,44 @@ export async function syncPendingDataToGoogleSheets(
       }
     }
 
+    // ── Deletion reconciliation ────────────────────────────────────────────────
+    // Always runs — even when hasNothingToUpload is true. The user may have
+    // only deleted records since the last sync with no other changes pending.
+    // Errors here are non-fatal: logged but don't flip the run status to failed.
+    try {
+      transactionsDeleted = await reconcileSheetDeletions(
+        spreadsheet.accessToken,
+        spreadsheet.spreadsheetId,
+        "Transactions",
+        localTransactionIds
+      );
+    } catch (error: unknown) {
+      errors.push(`Deletion reconciliation (Transactions): ${getGoogleAuthErrorMessage(error)}`);
+    }
+
+    try {
+      budgetsDeleted = await reconcileSheetDeletions(
+        spreadsheet.accessToken,
+        spreadsheet.spreadsheetId,
+        "Budgets",
+        localBudgetIds
+      );
+    } catch (error: unknown) {
+      errors.push(`Deletion reconciliation (Budgets): ${getGoogleAuthErrorMessage(error)}`);
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
+
     try {
       await appendSyncLogRow(spreadsheet.accessToken, spreadsheet.spreadsheetId, {
         exportedAt: startedAt,
         transactionsExported,
         budgetsExported,
-        notes: errors.length ? "partial-failure" : "ok"
+        notes: errors.length
+          ? "partial-failure"
+          : transactionsDeleted || budgetsDeleted
+          ? `ok (removed ${transactionsDeleted}tx ${budgetsDeleted}bgt)`
+          : "ok"
       });
     } catch (error: unknown) {
       errors.push(getGoogleAuthErrorMessage(error));
@@ -246,6 +269,8 @@ export async function syncPendingDataToGoogleSheets(
       budgetsAttempted: budgetIds.length,
       transactionsExported: 0,
       budgetsExported: 0,
+      transactionsDeleted: 0,
+      budgetsDeleted: 0,
       message: failureMessage
     };
 
@@ -261,13 +286,20 @@ export async function syncPendingDataToGoogleSheets(
   }
 
   const finishedAt = new Date().toISOString();
-  let status: SyncRunStatus = "success";
-  if (errors.length && (transactionsExported > 0 || budgetsExported > 0)) {
+  let status: SyncRunStatus;
+
+  if (errors.length && (transactionsExported > 0 || budgetsExported > 0 || transactionsDeleted > 0 || budgetsDeleted > 0)) {
     status = "partial";
   } else if (errors.length) {
     status = "failed";
+  } else if (transactionsExported === 0 && budgetsExported === 0 && transactionsDeleted === 0 && budgetsDeleted === 0) {
+    // Nothing was uploaded and nothing was deleted: genuinely no-op.
+    status = "noop";
+  } else {
+    status = "success";
   }
 
+  const anythingChanged = transactionsExported > 0 || budgetsExported > 0 || transactionsDeleted > 0 || budgetsDeleted > 0;
   const message = errors.length ? errors.join(" | ") : undefined;
   const summary: SyncSummary = {
     mode,
@@ -280,13 +312,15 @@ export async function syncPendingDataToGoogleSheets(
     budgetsAttempted: budgetIds.length,
     transactionsExported,
     budgetsExported,
+    transactionsDeleted,
+    budgetsDeleted,
     message
   };
 
   store.setSyncState({
     spreadsheetId,
     spreadsheetUrl,
-    lastSyncAt: transactionsExported || budgetsExported ? finishedAt : store.syncState.lastSyncAt,
+    lastSyncAt: anythingChanged ? finishedAt : store.syncState.lastSyncAt,
     lastSyncError: message,
     lastSyncStatus: status,
     syncInProgress: false

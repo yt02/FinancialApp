@@ -384,6 +384,17 @@ export function GoogleSyncCard({
                 {entry.transactionsAttempted} · Budgets {entry.budgetsExported}/
                 {entry.budgetsAttempted}
               </Text>
+              {/* Deletion reconciliation line — only shown when rows were removed */}
+              {((entry.transactionsDeleted ?? 0) > 0 || (entry.budgetsDeleted ?? 0) > 0) ? (
+                <View style={styles.historyDeletionRow}>
+                  <View style={styles.historyDeletionBadge}>
+                    <Text style={styles.historyDeletionBadgeLabel}>Removed</Text>
+                  </View>
+                  <Text style={styles.historyDeletionText}>
+                    {entry.transactionsDeleted ?? 0} tx · {entry.budgetsDeleted ?? 0} budgets cleaned from sheet
+                  </Text>
+                </View>
+              ) : null}
               {entry.message ? (
                 <Text style={styles.historyRowError}>{entry.message}</Text>
               ) : null}
@@ -741,6 +752,34 @@ const styles = StyleSheet.create({
     fontFamily: "IBMPlexSans_400Regular",
     color: theme.colors.textMuted,
     fontSize: 13
+  },
+  historyDeletionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 2
+  },
+  historyDeletionBadge: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: "rgba(216, 75, 91, 0.3)"
+  },
+  historyDeletionBadgeLabel: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 9,
+    color: theme.colors.danger,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    fontWeight: "700"
+  },
+  historyDeletionText: {
+    fontFamily: "IBMPlexSans_400Regular",
+    fontSize: 11,
+    color: theme.colors.textSubtle,
+    flex: 1
   },
   helperText: {
     fontFamily: "IBMPlexSans_400Regular",

@@ -1,6 +1,0 @@
-{
-  "name": "WealthConcierge",
-  "description": "A luxury financial management platform with AI-driven concierge insights and surgical portfolio analysis.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["Financial Intelligence", "Real-time Portfolio Monitoring"]
-}

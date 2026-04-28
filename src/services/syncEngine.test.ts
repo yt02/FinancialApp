@@ -6,6 +6,7 @@ import {
   appendTransactions,
   createSpreadsheet,
   ensureSpreadsheetStructure,
+  reconcileSheetDeletions,
   writeSummarySheet
 } from "./googleSheets";
 import { syncPendingDataToGoogleSheets } from "./syncEngine";
@@ -29,7 +30,8 @@ jest.mock("./googleSheets", () => ({
   appendTransactions: jest.fn(),
   appendBudgets: jest.fn(),
   appendSyncLogRow: jest.fn(),
-  writeSummarySheet: jest.fn()
+  writeSummarySheet: jest.fn(),
+  reconcileSheetDeletions: jest.fn()
 }));
 
 type MockStoreState = {
@@ -166,6 +168,7 @@ beforeEach(() => {
   (appendBudgets as jest.Mock).mockResolvedValue(undefined);
   (appendSyncLogRow as jest.Mock).mockResolvedValue(undefined);
   (writeSummarySheet as jest.Mock).mockResolvedValue(undefined);
+  (reconcileSheetDeletions as jest.Mock).mockResolvedValue(0);
 
   currentStore = createStoreState({
     transactions: [],
@@ -187,9 +190,13 @@ describe("syncPendingDataToGoogleSheets", () => {
     expect(summary.status).toBe("noop");
     expect(summary.transactionsAttempted).toBe(0);
     expect(summary.budgetsAttempted).toBe(0);
+    expect(summary.transactionsDeleted).toBe(0);
+    expect(summary.budgetsDeleted).toBe(0);
     expect(currentStore.syncState.lastSyncStatus).toBe("noop");
     expect(currentStore.syncState.syncHistory).toHaveLength(1);
-    expect(restoreGoogleAuthState).not.toHaveBeenCalled();
+    // restoreGoogleAuthState IS now called even on noop runs because deletion
+    // reconciliation requires connecting to the spreadsheet to check for stale rows.
+    expect(restoreGoogleAuthState).toHaveBeenCalledTimes(1);
   });
 
   it("syncs only failed records when using failed_only mode", async () => {
@@ -235,5 +242,41 @@ describe("syncPendingDataToGoogleSheets", () => {
     expect(currentStore.transactions[0].syncStatus).toBe("failed");
     expect(currentStore.budgets[0].syncStatus).toBe("synced");
     expect(currentStore.syncState.lastSyncStatus).toBe("partial");
+  });
+
+  it("reconciles deletions: removes sheet rows whose local_id no longer exists", async () => {
+    // The sheet has tx-1 and tx-2; locally only tx-1 remains (tx-2 was deleted).
+    // reconcileSheetDeletions should be called and returns 1 deletion.
+    currentStore = createStoreState({
+      transactions: [makeTransaction("tx-1", "synced")],
+      budgets: [makeBudget("budget-1", "synced")]
+    });
+
+    (reconcileSheetDeletions as jest.Mock).mockImplementation(
+      (_token: string, _sheetId: string, sheetName: string) => {
+        // Simulate 1 stale transaction row deleted, 0 budget rows deleted.
+        return Promise.resolve(sheetName === "Transactions" ? 1 : 0);
+      }
+    );
+
+    const summary = await syncPendingDataToGoogleSheets("all_unsynced");
+
+    expect(reconcileSheetDeletions).toHaveBeenCalledWith(
+      "token",
+      "sheet-1",
+      "Transactions",
+      new Set(["tx-1"])
+    );
+    expect(reconcileSheetDeletions).toHaveBeenCalledWith(
+      "token",
+      "sheet-1",
+      "Budgets",
+      new Set(["budget-1"])
+    );
+    expect(summary.transactionsDeleted).toBe(1);
+    expect(summary.budgetsDeleted).toBe(0);
+    // Status should be success (something was deleted)
+    expect(summary.status).toBe("success");
+    expect(currentStore.syncState.lastSyncStatus).toBe("success");
   });
 });

@@ -1,4 +1,15 @@
 export type TransactionType = "income" | "expense";
+
+export type CategoryShape = "circle" | "rounded" | "squircle" | "diamond";
+
+export type CustomCategory = {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  shape: CategoryShape;
+  type: TransactionType;
+};
 export type SyncStatus = "pending" | "synced" | "failed";
 export type SyncRunMode = "all_unsynced" | "failed_only";
 export type SyncRunStatus = "success" | "partial" | "failed" | "noop";
@@ -20,6 +31,10 @@ export type SyncHistoryEntry = {
   budgetsAttempted: number;
   transactionsExported: number;
   budgetsExported: number;
+  /** Stale rows removed from the Transactions sheet because they were deleted locally */
+  transactionsDeleted?: number;
+  /** Stale rows removed from the Budgets sheet because they were deleted locally */
+  budgetsDeleted?: number;
   message?: string;
 };
 

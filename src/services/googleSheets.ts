@@ -274,6 +274,36 @@ async function fetchExistingIds(
   }
 }
 
+/**
+ * Reads ALL data rows (row 2 onwards) from a sheet and returns an array of
+ * { rowIndex (1-based), id } so callers can find which physical rows to delete.
+ */
+async function fetchAllRowsWithIds(
+  accessToken: string,
+  spreadsheetId: string,
+  sheetName: string
+): Promise<Array<{ rowIndex: number; id: string }>> {
+  const range = encodeURIComponent(`${sheetName}!A2:A`);
+  const url = `${SHEETS_API_BASE_URL}/${spreadsheetId}/values/${range}`;
+
+  try {
+    const response = await requestJsonWithRetry<ValuesResponse>(
+      url,
+      { method: "GET", headers: getAuthorizedHeaders(accessToken) },
+      `Failed to fetch row IDs from ${sheetName}`
+    );
+
+    return (response.values ?? []).flatMap((row, index) => {
+      const id = row[0];
+      if (!id) return [];
+      // index is 0-based within the A2:A range → actual sheet row = index + 2
+      return [{ rowIndex: index + 2, id }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function createSpreadsheet(accessToken: string): Promise<SpreadsheetInfo> {
   const timestamp = new Date().toISOString().slice(0, 10);
   const response = await requestJsonWithRetry<SpreadsheetMetadataResponse>(
@@ -593,6 +623,70 @@ export async function appendBudgets(
 
   const rows = newBudgets.map((budget) => toBudgetRow(budget, exportedAt));
   await appendRows(accessToken, spreadsheetId, BUDGETS_SHEET_NAME, rows);
+}
+
+/**
+ * Reconciles deletions between the local store and Google Sheets.
+ *
+ * Algorithm:
+ *  1. Fetch every `local_id` currently in the sheet (column A, rows 2+).
+ *  2. Compare against the `localIds` set passed in (the ground-truth local IDs).
+ *  3. Build a list of sheet row indices (1-based) that no longer have a local
+ *     counterpart.
+ *  4. Delete those rows bottom-up via a batchUpdate deleteDimension request so
+ *     that earlier row indices stay stable during the loop.
+ *
+ * Rows are deleted bottom-up (highest index first) so that deleting one row
+ * doesn't shift the indices of rows above it.
+ *
+ * @param localIds  Set of IDs currently in the local store for this entity type.
+ */
+export async function reconcileSheetDeletions(
+  accessToken: string,
+  spreadsheetId: string,
+  sheetName: string,
+  localIds: Set<string>
+): Promise<number> {
+  const metadata = await getSpreadsheetInfo(accessToken, spreadsheetId);
+  const sheetId = findSheetIdByTitle(metadata, sheetName);
+  if (sheetId === undefined) {
+    // Sheet doesn't exist yet — nothing to reconcile.
+    return 0;
+  }
+
+  const sheetRows = await fetchAllRowsWithIds(accessToken, spreadsheetId, sheetName);
+
+  // Find rows in the sheet that are NOT in the local store → they were deleted locally.
+  const rowsToDelete = sheetRows
+    .filter((row) => !localIds.has(row.id))
+    // Sort descending so we delete from the bottom up (preserves higher-row indices).
+    .sort((a, b) => b.rowIndex - a.rowIndex);
+
+  if (!rowsToDelete.length) {
+    return 0;
+  }
+
+  // Build one deleteDimension request per row.
+  // rowIndex is 1-based (sheet row number); Sheets API startIndex is 0-based.
+  const deleteRequests = rowsToDelete.map((row) => ({
+    deleteDimension: {
+      range: {
+        sheetId,
+        dimension: "ROWS",
+        startIndex: row.rowIndex - 1, // convert to 0-based
+        endIndex: row.rowIndex        // exclusive upper bound
+      }
+    }
+  }));
+
+  await runBatchUpdate(
+    accessToken,
+    spreadsheetId,
+    deleteRequests,
+    `Failed to delete ${rowsToDelete.length} removed rows from ${sheetName}`
+  );
+
+  return rowsToDelete.length;
 }
 
 export async function appendSyncLogRow(

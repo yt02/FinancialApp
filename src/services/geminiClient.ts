@@ -21,7 +21,8 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-const BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
+const PROXY_URL = process.env.EXPO_PUBLIC_GEMINI_PROXY_URL;
+const BASE_URL = PROXY_URL || "https://generativelanguage.googleapis.com/v1beta/models";
 
 export type GeminiResponse = {
   candidates?: Array<{
@@ -43,10 +44,11 @@ export class GeminiRequestError extends Error {
 }
 
 /**
- * Returns the Gemini API key from env. Throws a descriptive error if missing
- * so callers fail fast with a useful message instead of a 403 from the API.
+ * Returns the Gemini API key from env. Throws an error only if no proxy is used.
  */
-export function requireGeminiApiKey(): string {
+export function requireGeminiApiKey(): string | null {
+  if (PROXY_URL) return null; // Proxy handles the key
+
   const key = process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? "";
   if (!key) {
     throw new GeminiRequestError(
@@ -61,11 +63,9 @@ export function getGeminiModel(): string {
 }
 
 /**
- * Calls the Gemini generateContent endpoint for the given model and request body.
- * Returns the raw response JSON.
- *
- * To switch to a backend proxy, replace BASE_URL above — this function handles
- * everything else automatically.
+ * Calls the Gemini generateContent endpoint.
+ * If a proxy is configured, it calls the proxy (appending model as a query param).
+ * If not, it calls Google directly using the local API key.
  */
 export async function callGeminiApi(
   model: string,
@@ -73,7 +73,12 @@ export async function callGeminiApi(
   context = "Gemini request"
 ): Promise<GeminiResponse> {
   const apiKey = requireGeminiApiKey();
-  const url = `${BASE_URL}/${model}:generateContent`;
+  
+  // If using a proxy, we pass the model as a query param (Vercel style)
+  // If direct, we use the standard Google URL structure
+  const url = PROXY_URL 
+    ? `${BASE_URL}?model=${model}`
+    : `${BASE_URL}/${model}:generateContent`;
 
   let response: Response | null = null;
   let attempts = 0;
@@ -89,6 +94,14 @@ export async function callGeminiApi(
     );
   }
 
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+
+  if (apiKey) {
+    headers["X-goog-api-key"] = apiKey;
+  }
+
   while (attempts < maxAttempts) {
     attempts++;
     const controller = new AbortController();
@@ -96,10 +109,7 @@ export async function callGeminiApi(
     try {
       response = await fetch(url, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-goog-api-key": apiKey
-        },
+        headers,
         body: serializedBody,
         signal: controller.signal
       });

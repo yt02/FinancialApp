@@ -10,6 +10,7 @@ import {
   HeartPulse,
   Home,
   Plane,
+  Plus,
   Shield,
   ShoppingBag,
   Target,
@@ -35,6 +36,11 @@ import {
 
 import { triggerBouncyLayout } from "../utils/animations";
 import { theme } from "../theme";
+import { getColorEntry } from "../constants/categoryColors";
+import { ICON_MAP } from "../constants/categoryIcons";
+import { CategoryPickerModal } from "./CategoryPickerModal";
+import { useFinanceStore } from "../store/useFinanceStore";
+import type { CustomCategory, TransactionType } from "../types/finance";
 
 type InputProps = {
   label: string;
@@ -318,6 +324,128 @@ export function IconSegmentedField({ label, options, value, onChange }: IconSegm
   );
 }
 
+// ─── CategorySelectorField ─────────────────────────────────────────────────────
+// Merges built-in + custom categories in a scrollable row.
+// Includes a "+" chip that opens CategoryPickerModal.
+
+type CategorySelectorFieldProps = {
+  label: string;
+  /** List of built-in category name strings for the current transaction type */
+  builtInOptions: string[];
+  value: string;
+  onChange: (value: string) => void;
+  /** Controls which type the modal defaults to (and optionally locks) */
+  categoryType: TransactionType;
+  /** When true the type toggle inside the modal is hidden */
+  fixedType?: boolean;
+};
+
+export function CategorySelectorField({
+  label,
+  builtInOptions,
+  value,
+  onChange,
+  categoryType,
+  fixedType = false
+}: CategorySelectorFieldProps) {
+  const { customCategories } = useFinanceStore();
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<CustomCategory | null>(null);
+
+  // Only show custom categories that match the current type
+  const relevantCustom = customCategories.filter((c) => c.type === categoryType);
+
+  function openCreate() {
+    setEditingCategory(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(cat: CustomCategory) {
+    setEditingCategory(cat);
+    setModalOpen(true);
+  }
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.iconSegmentWrap}
+      >
+        {/* Built-in categories */}
+        {builtInOptions.map((option) => {
+          const isActive = option === value;
+          const Icon = getCategoryIcon(option);
+          return (
+            <Pressable
+              key={option}
+              onPress={() => {
+                triggerBouncyLayout();
+                onChange(option);
+              }}
+              style={[styles.iconSegment, isActive && styles.iconSegmentActive]}
+            >
+              <Icon
+                color={isActive ? theme.colors.surface : theme.colors.primary}
+                size={18}
+                strokeWidth={2.1}
+              />
+              {isActive ? <Text style={styles.iconSegmentLabel}>{option}</Text> : null}
+            </Pressable>
+          );
+        })}
+
+        {/* Custom categories */}
+        {relevantCustom.map((cat) => {
+          const isActive = cat.name === value;
+          const IconComp = ICON_MAP[cat.icon] ?? ICON_MAP["Wallet"];
+          const colorEntry = getColorEntry(cat.color);
+          return (
+            <Pressable
+              key={cat.id}
+              onPress={() => {
+                triggerBouncyLayout();
+                onChange(cat.name);
+              }}
+              onLongPress={() => openEdit(cat)}
+              style={[
+                styles.iconSegment,
+                isActive
+                  ? { backgroundColor: colorEntry.color, ...theme.shadows.soft, minWidth: 120 }
+                  : { backgroundColor: colorEntry.bg }
+              ]}
+            >
+              <IconComp
+                color={isActive ? "#fff" : colorEntry.color}
+                size={18}
+                strokeWidth={2.1}
+              />
+              {isActive ? (
+                <Text style={styles.iconSegmentLabel}>{cat.name}</Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+
+        {/* Add / manage custom category button */}
+        <Pressable onPress={openCreate} style={styles.addCategoryChip}>
+          <Plus color={theme.colors.primary} size={16} strokeWidth={2.5} />
+          <Text style={styles.addCategoryLabel}>Custom</Text>
+        </Pressable>
+      </ScrollView>
+
+      <CategoryPickerModal
+        visible={modalOpen}
+        onClose={() => setModalOpen(false)}
+        editingCategory={editingCategory}
+        fixedType={fixedType ? categoryType : undefined}
+        onSaved={(saved) => onChange(saved.name)}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   field: {
     gap: 8
@@ -432,5 +560,25 @@ const styles = StyleSheet.create({
     fontFamily: "IBMPlexSans_600SemiBold",
     color: theme.colors.surface,
     fontWeight: "700"
+  },
+  addCategoryChip: {
+    minWidth: 48,
+    height: 48,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    backgroundColor: theme.colors.primaryTint,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 6,
+    borderWidth: 1.5,
+    borderColor: theme.colors.primarySoft,
+    borderStyle: "dashed"
+  },
+  addCategoryLabel: {
+    fontFamily: "IBMPlexSans_700Bold",
+    color: theme.colors.primary,
+    fontWeight: "700",
+    fontSize: 12
   }
 });

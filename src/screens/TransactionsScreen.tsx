@@ -42,7 +42,7 @@ import {
 } from "lucide-react-native";
 
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "../constants/categories";
-import { DateField, IconSegmentedField, LabeledInput, SegmentedField } from "../components/FormControls";
+import { DateField, CategorySelectorField, LabeledInput, SegmentedField } from "../components/FormControls";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { SectionCard } from "../components/SectionCard";
 import { SplitBillModal } from "../components/SplitBillModal";
@@ -464,11 +464,12 @@ export function TransactionsScreen() {
             ) : undefined
           }
         />
-        <IconSegmentedField
+        <CategorySelectorField
           label="Category"
-          options={categories}
+          builtInOptions={categories}
           value={draft.category}
           onChange={(value) => setDraft((current) => ({ ...current, category: value }))}
+          categoryType={draft.type}
         />
         <LabeledInput
           label="Description"

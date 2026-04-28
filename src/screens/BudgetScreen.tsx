@@ -2,13 +2,15 @@ import { useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View, Platform } from "react-native";
 
 import { EXPENSE_CATEGORIES } from "../constants/categories";
-import { IconSegmentedField, LabeledInput } from "../components/FormControls";
+import { CategorySelectorField, LabeledInput } from "../components/FormControls";
 import { MonthPicker } from "../components/MonthPicker";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { SectionCard } from "../components/SectionCard";
 import { useResponsive } from "../hooks/useResponsive";
 import { theme } from "../theme";
 import { useFinanceStore } from "../store/useFinanceStore";
+import { getColorEntry } from "../constants/categoryColors";
+import { ICON_MAP } from "../constants/categoryIcons";
 import { getMonthKey } from "../utils/date";
 import { formatCurrency, getBudgetStatuses } from "../utils/finance";
 import { sanitizeAmountInput } from "../utils/input";
@@ -16,7 +18,7 @@ import { sanitizeAmountInput } from "../utils/input";
 
 
 export function BudgetScreen() {
-  const { budgets, transactions, selectedMonth, setSelectedMonth, addBudget, deleteBudget } =
+  const { budgets, transactions, selectedMonth, setSelectedMonth, addBudget, deleteBudget, customCategories } =
     useFinanceStore();
   const { isDesktop } = useResponsive();
   const [category, setCategory] = useState<string>("Housing");
@@ -144,11 +146,13 @@ export function BudgetScreen() {
           subtitle="One budget per category per month."
           style={[styles.flexCard, isDesktop && styles.formCard]}
         >
-          <IconSegmentedField
+          <CategorySelectorField
             label="Category"
-            options={[...EXPENSE_CATEGORIES]}
+            builtInOptions={[...EXPENSE_CATEGORIES]}
             value={category}
             onChange={setCategory}
+            categoryType="expense"
+            fixedType
           />
           <LabeledInput
             label="Budget Amount"
@@ -190,6 +194,22 @@ export function BudgetScreen() {
                 return (
                   <View key={status.budgetId} style={styles.row}>
                     <View style={styles.rowHead}>
+                      {/* Resolve custom category icon if one exists */}
+                      {(() => {
+                        const customCat = customCategories.find(
+                          (c) => c.name === status.category && c.type === "expense"
+                        );
+                        if (customCat) {
+                          const IconComp = ICON_MAP[customCat.icon] ?? ICON_MAP["Wallet"];
+                          const colorEntry = getColorEntry(customCat.color);
+                          return (
+                            <View style={[styles.catIconWrap, { backgroundColor: colorEntry.bg }]}>
+                              <IconComp color={colorEntry.color} size={16} strokeWidth={2.1} />
+                            </View>
+                          );
+                        }
+                        return null;
+                      })()}
                       <Text style={styles.category}>{status.category}</Text>
                       <Text
                         style={[
@@ -259,6 +279,13 @@ const styles = StyleSheet.create({
     padding: 18,
     gap: 6,
     ...theme.shadows.soft
+  },
+  catIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center"
   },
   summaryLabel: {
     fontFamily: "IBMPlexSans_700Bold",
