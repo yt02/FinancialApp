@@ -127,32 +127,24 @@ export async function scanTransactionFromImage(asset: ImagePickerAsset): Promise
     return runDryRunScan(asset);
   }
 
-  // On native platforms: use ML Kit for fast local OCR, then send the text
-  // (not the image) to Gemini for accurate item/category extraction.
-  // This avoids the heavy image upload while getting LLM-level accuracy.
-  if (Platform.OS !== "web" && asset.uri) {
-    try {
-      const TextRecognition = require("@react-native-ml-kit/text-recognition").default;
-      console.log("[receiptScanner] Running local ML Kit OCR...");
-      const result = await TextRecognition.recognize(asset.uri);
-      const rawText = result.text;
+  // Use Gemini Vision (image-based) on all platforms for maximum accuracy.
+  // Vision is significantly better at extracting line items and layout-dependent
+  // data than text-only OCR. We still use local OCR as a fallback if the 
+  // network request to Gemini fails.
+  try {
+    return await fallbackToGeminiImage(asset);
+  } catch (geminiError) {
+    console.warn("[receiptScanner] Gemini Vision failed, attempting local OCR fallback:", geminiError);
+    
+    if (Platform.OS !== "web" && asset.uri) {
+      try {
+        const TextRecognition = require("@react-native-ml-kit/text-recognition").default;
+        const result = await TextRecognition.recognize(asset.uri);
+        const rawText = result.text;
 
-      if (rawText) {
-        console.log(`[receiptScanner] ML Kit OCR done (${rawText.length} chars). Sending text to Gemini...`);
-
-        // Always send OCR text to Gemini for accurate items + category extraction.
-        // If Gemini fails (offline / rate-limited), fall back to local regex.
-        try {
-          return await fallbackToGeminiText(rawText);
-        } catch (geminiError) {
-          console.warn("[receiptScanner] Gemini text failed, using local regex fallback:", geminiError);
+        if (rawText) {
           const localParsed = parseLocalOcrText(rawText);
-
           if (localParsed.isReliable && localParsed.amount) {
-            console.log(
-              `[receiptScanner] Local regex fallback. Total=${localParsed.amount}, ` +
-              `Items=${localParsed.items?.length ?? 0}`
-            );
             return {
               merchantName: localParsed.merchantName,
               totalAmount: localParsed.amount,
@@ -164,19 +156,17 @@ export async function scanTransactionFromImage(asset: ImagePickerAsset): Promise
               items: localParsed.items,
             };
           }
-
-          // Local regex also failed — re-throw the Gemini error
-          throw geminiError;
         }
+      } catch (ocrError) {
+        console.error("[receiptScanner] Local OCR fallback also failed:", ocrError);
       }
-    } catch (e) {
-      console.warn("[receiptScanner] Local OCR pipeline failed, falling back to Gemini Image:", e);
     }
+    
+    // If we're on web or local OCR failed, re-throw the original Gemini error
+    throw geminiError;
   }
-
-  // Web or full fallback: send the image directly to Gemini Vision
-  return await fallbackToGeminiImage(asset);
 }
+
 
 async function fallbackToGeminiText(text: string): Promise<ReceiptScanResult> {
   const model = getGeminiModel();

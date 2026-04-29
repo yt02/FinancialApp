@@ -38,11 +38,14 @@
     },
     "extra": {
       "eas": {
-        "projectId": "f372f01d-fcee-436a-a684-480c85b25ddf"
+        "projectId": "e25a54f7-9f1e-42a5-a260-6454e6fae4d3"
       }
     },
     "android": {
-      "package": "com.yt02.financialapp"
+      "package": "com.yt02.financialapp",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     }
   }
 }
