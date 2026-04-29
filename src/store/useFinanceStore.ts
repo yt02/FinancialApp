@@ -145,57 +145,9 @@ function createId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-const seedTransactions: Transaction[] = [
-  createPendingTransaction({
-    id: "tx-1",
-    date: `${currentMonth}-01`,
-    amount: 5200,
-    category: "Salary",
-    type: "income",
-    description: "Monthly salary"
-  }),
-  createPendingTransaction({
-    id: "tx-2",
-    date: `${currentMonth}-03`,
-    amount: 1450,
-    category: "Housing",
-    type: "expense",
-    description: "Rent"
-  }),
-  createPendingTransaction({
-    id: "tx-3",
-    date: `${currentMonth}-05`,
-    amount: 420,
-    category: "Food",
-    type: "expense",
-    description: "Groceries"
-  }),
-  createPendingTransaction({
-    id: "tx-4",
-    date: `${currentMonth}-08`,
-    amount: 180,
-    category: "Transport",
-    type: "expense",
-    description: "Fuel and toll"
-  }),
-  createPendingTransaction({
-    id: "tx-5",
-    date: `${currentMonth}-12`,
-    amount: 320,
-    category: "Utilities",
-    type: "expense",
-    description: "Internet and electricity"
-  })
-];
+const seedTransactions: Transaction[] = [];
 
-const seedBudgets: Budget[] = EXPENSE_CATEGORIES.slice(0, 5).map((category, index) =>
-  createPendingBudget({
-    id: `budget-${index + 1}`,
-    month: currentMonth,
-    category,
-    amount: [1600, 700, 300, 350, 250][index]
-  })
-);
+const seedBudgets: Budget[] = [];
 
 export const useFinanceStore = create<FinanceState>()(
   persist(
