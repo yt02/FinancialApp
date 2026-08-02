@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { TrendingUp, TrendingDown, PiggyBank, Percent } from "lucide-react-native";
 
 type Props = {
@@ -12,6 +12,9 @@ type Props = {
 };
 
 export function KPICard({ label, value, tone = "neutral", helper, icon }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   function renderIcon() {
     switch (icon) {
       case "income":
@@ -56,7 +59,7 @@ export function KPICard({ label, value, tone = "neutral", helper, icon }: Props)
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   card: {
     flex: 1,
     minWidth: 170,

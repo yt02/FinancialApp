@@ -1,17 +1,8 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import { CategorySpend } from "../types/finance";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { formatCurrency } from "../utils/finance";
-
-const PALETTE = [
-  theme.colors.primary,
-  theme.colors.success,
-  theme.colors.warning,
-  theme.colors.danger,
-  theme.colors.info,
-  theme.colors.primarySoft
-];
 
 type Props = {
   data: CategorySpend[];
@@ -22,6 +13,18 @@ export function CategoryBreakdownList({
   data,
   emptyLabel = "No expenses recorded for this period yet."
 }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
+  const PALETTE = [
+    theme.colors.primary,
+    theme.colors.success,
+    theme.colors.warning,
+    theme.colors.danger,
+    theme.colors.info,
+    theme.colors.primarySoft
+  ];
+
   if (data.length === 0) {
     return <Text style={styles.empty}>{emptyLabel}</Text>;
   }
@@ -62,7 +65,7 @@ export function CategoryBreakdownList({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   list: {
     gap: 14
   },

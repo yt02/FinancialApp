@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, Modal, ScrollView } from "react-native";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,7 +12,7 @@ import {
 } from "lucide-react-native";
 
 import { SectionCard } from "../SectionCard";
-import { theme } from "../../theme";
+import { useTheme } from "../../providers/ThemeProvider";
 import { SyncHistoryEntry, SyncRunMode, SyncRunStatus } from "../../types/finance";
 import type { GoogleSyncState } from "../../hooks/useGoogleSync";
 
@@ -34,6 +34,11 @@ type Props = Pick<
   | "disconnectGoogle"
   | "runSync"
   | "openSpreadsheet"
+  | "matchingSheets"
+  | "showRestoreModal"
+  | "restoreFromSheet"
+  | "skipRestoreAndCreateNew"
+  | "closeRestoreModal"
 >;
 
 // ─── Local helpers ────────────────────────────────────────────────────────────
@@ -96,6 +101,8 @@ function SyncStatusTile({
   transactions: number;
   budgets: number;
 }) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
   return (
     <View
       style={[
@@ -144,8 +151,16 @@ export function GoogleSyncCard({
   connectGoogle,
   disconnectGoogle,
   runSync,
-  openSpreadsheet
+  openSpreadsheet,
+  matchingSheets,
+  showRestoreModal,
+  restoreFromSheet,
+  skipRestoreAndCreateNew,
+  closeRestoreModal
 }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const {
     syncedTransactions,
     syncedBudgets,
@@ -409,11 +424,79 @@ export function GoogleSyncCard({
         Use the installed Android development build on your phone for Google sign-in and sync.
         Expo Go does not include the native Google module for this flow.
       </Text>
+
+      {/* Restore Backups Modal */}
+      <Modal
+        visible={showRestoreModal}
+        transparent
+        animationType="slide"
+        onRequestClose={closeRestoreModal}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Restore Backup?</Text>
+              <Text style={styles.modalSubtitle}>
+                We found existing backups in your Google Drive. Select one to restore your transactions and budgets, or choose to start fresh.
+              </Text>
+            </View>
+
+            <ScrollView style={styles.sheetsList} contentContainerStyle={styles.sheetsListContent}>
+              {matchingSheets.map((sheet) => {
+                const formattedDate = sheet.modifiedTime
+                  ? new Date(sheet.modifiedTime).toLocaleDateString(undefined, {
+                      year: "numeric",
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit"
+                    })
+                  : "Unknown date";
+                return (
+                  <Pressable
+                    key={sheet.id}
+                    onPress={() => void restoreFromSheet(sheet.id)}
+                    style={({ pressed }) => [
+                      styles.sheetItem,
+                      pressed && styles.sheetItemPressed
+                    ]}
+                  >
+                    <View style={styles.sheetItemInfo}>
+                      <Text style={styles.sheetItemName} numberOfLines={1}>
+                        {sheet.name}
+                      </Text>
+                      <Text style={styles.sheetItemDate}>
+                        Last modified: {formattedDate}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => void skipRestoreAndCreateNew()}
+                style={styles.skipRestoreButton}
+              >
+                <Text style={styles.skipRestoreLabel}>Create brand new spreadsheet</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={closeRestoreModal}
+                style={styles.cancelRestoreButton}
+              >
+                <Text style={styles.cancelRestoreLabel}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SectionCard>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   syncHero: {
     borderRadius: 20,
     borderWidth: 1,
@@ -787,5 +870,100 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     fontSize: 13,
     lineHeight: 19
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "flex-end"
+  },
+  modalContent: {
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 36,
+    maxHeight: "80%",
+    borderWidth: 1,
+    borderColor: theme.colors.border
+  },
+  modalHeader: {
+    gap: 8,
+    marginBottom: 20
+  },
+  modalTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 20,
+    fontWeight: "800",
+    color: theme.colors.text
+  },
+  modalSubtitle: {
+    fontFamily: "IBMPlexSans_400Regular",
+    fontSize: 14,
+    color: theme.colors.textMuted,
+    lineHeight: 20
+  },
+  sheetsList: {
+    marginBottom: 20
+  },
+  sheetsListContent: {
+    gap: 12
+  },
+  sheetItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface
+  },
+  sheetItemPressed: {
+    backgroundColor: theme.colors.surfaceMuted,
+    borderColor: theme.colors.primary
+  },
+  sheetItemInfo: {
+    flex: 1,
+    gap: 4
+  },
+  sheetItemName: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 15,
+    fontWeight: "700",
+    color: theme.colors.text
+  },
+  sheetItemDate: {
+    fontFamily: "IBMPlexSans_400Regular",
+    fontSize: 12,
+    color: theme.colors.textSubtle
+  },
+  modalActions: {
+    gap: 12
+  },
+  skipRestoreButton: {
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: theme.colors.primary,
+    alignItems: "center"
+  },
+  skipRestoreLabel: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 14,
+    fontWeight: "700",
+    color: theme.colors.surface
+  },
+  cancelRestoreButton: {
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: "transparent",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.border
+  },
+  cancelRestoreLabel: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 13,
+    fontWeight: "700",
+    color: theme.colors.textMuted
   }
 });

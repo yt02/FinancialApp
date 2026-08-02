@@ -1,10 +1,11 @@
-import { Budget, MonthlySummary, Transaction } from "../types/finance";
+import { Budget, Investment, MonthlySummary, Transaction } from "../types/finance";
 import { getCategorySpend, getKpis, getMonthlySummaries } from "../utils/finance";
 import { getMonthKey } from "../utils/date";
 
 const SHEETS_API_BASE_URL = "https://sheets.googleapis.com/v4/spreadsheets";
 const TRANSACTIONS_SHEET_NAME = "Transactions";
 const BUDGETS_SHEET_NAME = "Budgets";
+const INVESTMENTS_SHEET_NAME = "Investments";
 const SUMMARY_SHEET_NAME = "Summary";
 const SYNC_LOG_SHEET_NAME = "Sync Log";
 const LEGACY_METADATA_SHEET_NAME = "Metadata";
@@ -33,6 +34,18 @@ const BUDGETS_HEADERS = [
   "month",
   "category",
   "amount",
+  "created_at",
+  "updated_at",
+  "exported_at"
+];
+
+const INVESTMENTS_HEADERS = [
+  "local_id",
+  "date",
+  "name",
+  "initial_value",
+  "current_value",
+  "description",
   "created_at",
   "updated_at",
   "exported_at"
@@ -208,6 +221,20 @@ function toBudgetRow(budget: Budget, exportedAt: string) {
   ];
 }
 
+function toInvestmentRow(investment: Investment, exportedAt: string) {
+  return [
+    investment.id,
+    investment.date,
+    investment.name,
+    String(investment.initialValue),
+    String(investment.currentValue),
+    investment.description ?? "",
+    investment.createdAt,
+    investment.updatedAt,
+    exportedAt
+  ];
+}
+
 async function appendRows(
   accessToken: string,
   spreadsheetId: string,
@@ -304,6 +331,112 @@ async function fetchAllRowsWithIds(
   }
 }
 
+export type DriveSpreadsheetInfo = {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+};
+
+export async function searchExistingSpreadsheets(accessToken: string): Promise<DriveSpreadsheetInfo[]> {
+  const query = encodeURIComponent("name contains 'Financial App Sync' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false");
+  const url = `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=modifiedTime desc&fields=files(id,name,modifiedTime)`;
+
+  try {
+    const result = await requestJsonWithRetry<{ files?: DriveSpreadsheetInfo[] }>(
+      url,
+      {
+        method: "GET",
+        headers: getAuthorizedHeaders(accessToken)
+      },
+      "Failed to search Google Drive for existing spreadsheets"
+    );
+
+    return result.files ?? [];
+  } catch (error) {
+    console.warn("Error searching Drive: ", error);
+    return [];
+  }
+}
+
+export async function fetchSheetRows(
+  accessToken: string,
+  spreadsheetId: string,
+  range: string
+): Promise<string[][]> {
+  const url = `${SHEETS_API_BASE_URL}/${spreadsheetId}/values/${encodeURIComponent(range)}`;
+  const response = await requestJsonWithRetry<ValuesResponse>(
+    url,
+    {
+      method: "GET",
+      headers: getAuthorizedHeaders(accessToken)
+    },
+    `Failed to fetch values from range ${range}`
+  );
+
+  return response.values ?? [];
+}
+
+export function parseTransactionRow(row: string[]): Transaction | null {
+  if (!row || row.length < 5 || !row[0] || !row[1] || !row[2] || !row[3]) return null;
+  const cleanAmountStr = String(row[4]).replace(/[^\d.-]/g, "");
+  const amount = parseFloat(cleanAmountStr);
+  if (isNaN(amount)) return null;
+
+  return {
+    id: row[0],
+    date: row[1],
+    category: row[2],
+    type: (row[3] === "income" || row[3] === "expense") ? row[3] : "expense",
+    amount: amount,
+    description: row[5] || "",
+    syncStatus: "synced",
+    createdAt: row[6] || new Date().toISOString(),
+    updatedAt: row[7] || row[6] || new Date().toISOString(),
+    lastSyncedAt: row[8] || undefined
+  };
+}
+
+export function parseBudgetRow(row: string[]): Budget | null {
+  if (!row || row.length < 4 || !row[0] || !row[1] || !row[2]) return null;
+  const cleanAmountStr = String(row[3]).replace(/[^\d.-]/g, "");
+  const amount = parseFloat(cleanAmountStr);
+  if (isNaN(amount)) return null;
+
+  return {
+    id: row[0],
+    month: row[1],
+    category: row[2],
+    amount: amount,
+    syncStatus: "synced",
+    createdAt: row[4] || new Date().toISOString(),
+    updatedAt: row[5] || row[4] || new Date().toISOString(),
+    lastSyncedAt: row[6] || undefined
+  };
+}
+
+export function parseInvestmentRow(row: string[]): Investment | null {
+  if (!row || row.length < 5 || !row[0] || !row[1] || !row[2]) return null;
+  const cleanInitialStr = String(row[3]).replace(/[^\d.-]/g, "");
+  const cleanCurrentStr = String(row[4]).replace(/[^\d.-]/g, "");
+  const initialValue = parseFloat(cleanInitialStr);
+  const currentValue = parseFloat(cleanCurrentStr);
+  if (isNaN(initialValue) || isNaN(currentValue)) return null;
+
+  return {
+    id: row[0],
+    date: row[1],
+    name: row[2],
+    initialValue: initialValue,
+    currentValue: currentValue,
+    description: row[5] || "",
+    syncStatus: "synced",
+    createdAt: row[6] || new Date().toISOString(),
+    updatedAt: row[7] || row[6] || new Date().toISOString(),
+    lastSyncedAt: row[8] || undefined,
+    history: [{ date: row[1], value: initialValue }]
+  };
+}
+
 export async function createSpreadsheet(accessToken: string): Promise<SpreadsheetInfo> {
   const timestamp = new Date().toISOString().slice(0, 10);
   const response = await requestJsonWithRetry<SpreadsheetMetadataResponse>(
@@ -318,6 +451,7 @@ export async function createSpreadsheet(accessToken: string): Promise<Spreadshee
         sheets: [
           { properties: { title: TRANSACTIONS_SHEET_NAME } },
           { properties: { title: BUDGETS_SHEET_NAME } },
+          { properties: { title: INVESTMENTS_SHEET_NAME } },
           { properties: { title: SUMMARY_SHEET_NAME } },
           { properties: { title: SYNC_LOG_SHEET_NAME } }
         ]
@@ -488,6 +622,7 @@ export async function ensureSpreadsheetStructure(
   const missingSheetTitles = [
     TRANSACTIONS_SHEET_NAME,
     BUDGETS_SHEET_NAME,
+    INVESTMENTS_SHEET_NAME,
     SUMMARY_SHEET_NAME,
     SYNC_LOG_SHEET_NAME
   ].filter((title) => !existingTitles.has(title));
@@ -508,11 +643,13 @@ export async function ensureSpreadsheetStructure(
   await Promise.all([
     writeHeaderRow(accessToken, spreadsheetId, TRANSACTIONS_SHEET_NAME, TRANSACTIONS_HEADERS),
     writeHeaderRow(accessToken, spreadsheetId, BUDGETS_SHEET_NAME, BUDGETS_HEADERS),
+    writeHeaderRow(accessToken, spreadsheetId, INVESTMENTS_SHEET_NAME, INVESTMENTS_HEADERS),
     writeHeaderRow(accessToken, spreadsheetId, SYNC_LOG_SHEET_NAME, SYNC_LOG_HEADERS)
   ]);
 
   const transactionsSheetId = findSheetIdByTitle(metadata, TRANSACTIONS_SHEET_NAME);
   const budgetsSheetId = findSheetIdByTitle(metadata, BUDGETS_SHEET_NAME);
+  const investmentsSheetId = findSheetIdByTitle(metadata, INVESTMENTS_SHEET_NAME);
   const summarySheetId = findSheetIdByTitle(metadata, SUMMARY_SHEET_NAME);
   const syncLogSheetId = findSheetIdByTitle(metadata, SYNC_LOG_SHEET_NAME);
 
@@ -534,6 +671,17 @@ export async function ensureSpreadsheetStructure(
       ...buildFormattingRequests(budgetsSheetId, BUDGETS_HEADERS.length, {
         currencyColumns: [3],
         dateTimeColumns: [4, 5, 6],
+        addBasicFilter: true
+      })
+    );
+  }
+
+  if (investmentsSheetId !== undefined) {
+    formattingRequests.push(
+      ...buildFormattingRequests(investmentsSheetId, INVESTMENTS_HEADERS.length, {
+        currencyColumns: [3, 4],
+        dateColumns: [1],
+        dateTimeColumns: [6, 7, 8],
         addBasicFilter: true
       })
     );
@@ -608,14 +756,12 @@ export async function appendTransactions(
   const rows = newTransactions.map((transaction) => toTransactionRow(transaction, exportedAt));
   await appendRows(accessToken, spreadsheetId, TRANSACTIONS_SHEET_NAME, rows);
 }
-
 export async function appendBudgets(
   accessToken: string,
   spreadsheetId: string,
   budgets: Budget[],
   exportedAt: string
 ) {
-  // Fetch existing IDs to guard against duplicates on retry syncs.
   const existingIds = await fetchExistingIds(accessToken, spreadsheetId, BUDGETS_SHEET_NAME);
   const newBudgets = existingIds.size
     ? budgets.filter((b) => !existingIds.has(b.id))
@@ -624,6 +770,22 @@ export async function appendBudgets(
   const rows = newBudgets.map((budget) => toBudgetRow(budget, exportedAt));
   await appendRows(accessToken, spreadsheetId, BUDGETS_SHEET_NAME, rows);
 }
+
+export async function appendInvestments(
+  accessToken: string,
+  spreadsheetId: string,
+  investments: Investment[],
+  exportedAt: string
+) {
+  const existingIds = await fetchExistingIds(accessToken, spreadsheetId, INVESTMENTS_SHEET_NAME);
+  const newInvestments = existingIds.size
+    ? investments.filter((i) => !existingIds.has(i.id))
+    : investments;
+
+  const rows = newInvestments.map((investment) => toInvestmentRow(investment, exportedAt));
+  await appendRows(accessToken, spreadsheetId, INVESTMENTS_SHEET_NAME, rows);
+}
+
 
 /**
  * Reconciles deletions between the local store and Google Sheets.
@@ -752,23 +914,27 @@ export async function writeSummarySheet(
   spreadsheetId: string,
   transactions: Transaction[],
   budgets: Budget[],
+  investments: Investment[],
   context: {
     exportedAt: string;
     lastSyncStatus?: string;
     totalTransactions: number;
     totalBudgets: number;
+    totalInvestments: number;
     pendingTransactions: number;
     pendingBudgets: number;
+    pendingInvestments: number;
     failedTransactions: number;
     failedBudgets: number;
+    failedInvestments: number;
   }
 ) {
-  const monthlySummaries: MonthlySummary[] = getMonthlySummaries(transactions).slice(-12);
+  const monthlySummaries: MonthlySummary[] = getMonthlySummaries(transactions, investments).slice(-12);
   const currentMonth = monthlySummaries.length
     ? monthlySummaries[monthlySummaries.length - 1].month
     : getMonthKey(new Date().toISOString());
 
-  const latestKpis = getKpis(transactions, currentMonth);
+  const latestKpis = getKpis(transactions, investments, currentMonth);
   const categorySpend = getCategorySpend(transactions, currentMonth);
   const monthBudgets = budgets.filter((budget) => budget.month === currentMonth);
   const budgetByCategory = new Map(monthBudgets.map((budget) => [budget.category, budget.amount]));
@@ -788,10 +954,27 @@ export async function writeSummarySheet(
   rows.push(["Metric", "Value"]);
   rows.push(["Total transactions", context.totalTransactions]);
   rows.push(["Total budgets", context.totalBudgets]);
+  rows.push(["Total investments", context.totalInvestments]);
   rows.push(["Pending transactions", context.pendingTransactions]);
   rows.push(["Pending budgets", context.pendingBudgets]);
+  rows.push(["Pending investments", context.pendingInvestments]);
   rows.push(["Failed transactions", context.failedTransactions]);
   rows.push(["Failed budgets", context.failedBudgets]);
+  rows.push(["Failed investments", context.failedInvestments]);
+  rows.push([]);
+
+  // Portfolio details
+  const totalPrincipal = investments.reduce((sum, inv) => sum + inv.initialValue, 0);
+  const totalCurrentValue = investments.reduce((sum, inv) => sum + inv.currentValue, 0);
+  const netReturn = totalCurrentValue - totalPrincipal;
+  const returnPct = totalPrincipal > 0 ? (netReturn / totalPrincipal) * 100 : 0;
+
+  rows.push(["Investments Portfolio Summary"]);
+  rows.push(["Metric", "Value"]);
+  rows.push(["Total Invested (Principal)", roundTo(totalPrincipal)]);
+  rows.push(["Total Portfolio Value", roundTo(totalCurrentValue)]);
+  rows.push(["Net Returns", roundTo(netReturn)]);
+  rows.push(["ROI %", `${returnPct.toFixed(1)}%`]);
   rows.push([]);
 
   rows.push([`Current month (${currentMonth})`]);

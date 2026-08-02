@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { PieChartView } from "../PieChartView";
 import { SectionCard } from "../SectionCard";
-import { theme } from "../../theme";
+import { useTheme } from "../../providers/ThemeProvider";
 import { CategorySpend, InsightData } from "../../types/finance";
 import { formatCurrency } from "../../utils/finance";
 
@@ -21,6 +21,8 @@ function InsightRow({
   value: string;
   tone?: "positive" | "negative";
 }) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
   return (
     <View style={styles.insightRow}>
       <Text style={styles.insightLabel}>{label}</Text>
@@ -38,6 +40,9 @@ function InsightRow({
 }
 
 export function CategoryInsightsPanel({ categorySpend, insights, isDesktop }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <View style={[styles.layout, isDesktop && styles.layoutDesktop]}>
       <SectionCard
@@ -79,7 +84,7 @@ export function CategoryInsightsPanel({ categorySpend, insights, isDesktop }: Pr
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   layout: {
     gap: 20
   },

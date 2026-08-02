@@ -1,7 +1,7 @@
 import { PropsWithChildren } from "react";
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 
 type Props = PropsWithChildren<{
   title: string;
@@ -10,10 +10,12 @@ type Props = PropsWithChildren<{
 }>;
 
 export function SectionCard({ children, title, subtitle, style }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <View style={[styles.card, style]}>
       <View style={styles.header}>
-        <Text style={styles.kicker}>Executive Panel</Text>
         <Text style={styles.title}>{title}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
@@ -22,7 +24,7 @@ export function SectionCard({ children, title, subtitle, style }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   card: {
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radii.xl,
@@ -34,14 +36,6 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: 4
-  },
-  kicker: {
-    fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 10,
-    color: theme.colors.primary,
-    textTransform: "uppercase",
-    letterSpacing: 1.6,
-    fontWeight: "700"
   },
   title: {
     fontFamily: "IBMPlexSans_700Bold",

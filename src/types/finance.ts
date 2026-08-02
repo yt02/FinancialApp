@@ -59,6 +59,21 @@ export type Budget = SyncEntityMetadata & {
   amount: number;
 };
 
+export type InvestmentHistoryEntry = {
+  date: string;
+  value: number;
+};
+
+export type Investment = SyncEntityMetadata & {
+  id: string;
+  date: string;
+  name: string;
+  initialValue: number;
+  currentValue: number;
+  history?: InvestmentHistoryEntry[];
+  description?: string;
+};
+
 export type SyncState = {
   googleConnected: boolean;
   spreadsheetId?: string;

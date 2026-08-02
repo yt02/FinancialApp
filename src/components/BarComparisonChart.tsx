@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import { BarChart } from "react-native-gifted-charts";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { useResponsive } from "../hooks/useResponsive";
 import { formatCurrency } from "../utils/finance";
 
@@ -17,6 +17,9 @@ type Props = {
 };
 
 export function BarComparisonChart({ data, widthOffset = 140 }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const { width } = useResponsive();
 
   if (data.length === 0) {
@@ -97,7 +100,7 @@ export function BarComparisonChart({ data, widthOffset = 140 }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   wrap: {
     gap: 14,
     marginLeft: -6

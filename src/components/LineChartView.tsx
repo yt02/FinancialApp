@@ -1,7 +1,7 @@
-﻿import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { LineChart } from "react-native-gifted-charts";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { useResponsive } from "../hooks/useResponsive";
 
 type Point = {
@@ -12,6 +12,8 @@ type Point = {
 type Props = {
   data: Point[];
   color: string;
+  data2?: Point[];
+  color2?: string;
   suffix?: string;
   variant?: "line" | "area";
   height?: number;
@@ -21,11 +23,16 @@ type Props = {
 export function LineChartView({
   data,
   color,
+  data2,
+  color2,
   suffix = "",
   variant = "line",
   height,
   widthOffset = 140
 }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const { width } = useResponsive();
 
   if (data.length < 2) {
@@ -33,10 +40,12 @@ export function LineChartView({
   }
 
   const values = data.map((point) => point.value);
-  const max = Math.max(...values);
-  const min = Math.min(...values, 0);
+  const values2 = data2 ? data2.map((p) => p.value) : [];
+  const max = Math.max(...values, ...values2);
+  const min = Math.min(...values, ...values2, 0);
   const yAxisMax = Math.max(1, Math.ceil(max * 1.15));
   const yAxisMin = min < 0 ? Math.floor(min * 1.15) : 0;
+  const noOfSectionsBelowXAxis = yAxisMin < 0 ? 2 : 0;
 
   const lineData = data.map((point) => ({
     value: point.value,
@@ -48,6 +57,11 @@ export function LineChartView({
     hideDataPoint: false
   }));
 
+  const lineData2 = data2 ? data2.map((point) => ({
+    value: point.value,
+    hideDataPoint: false
+  })) : undefined;
+
   const safeChartWidth = Math.min(Math.max(width - widthOffset, 240), 860);
   const isArea = variant === "area";
 
@@ -55,9 +69,13 @@ export function LineChartView({
     <View style={styles.wrap}>
       <LineChart
         data={lineData}
+        data2={lineData2}
         color={color}
+        color2={color2}
         thickness={3}
+        thickness2={3}
         dataPointsColor={color}
+        dataPointsColor2={color2}
         dataPointsRadius={4}
         curved
         areaChart={isArea}
@@ -65,6 +83,10 @@ export function LineChartView({
         endFillColor={isArea ? color : undefined}
         startOpacity={isArea ? 0.35 : 0}
         endOpacity={isArea ? 0.02 : 0}
+        startFillColor2={isArea && color2 ? color2 : undefined}
+        endFillColor2={isArea && color2 ? color2 : undefined}
+        startOpacity2={isArea ? 0.35 : 0}
+        endOpacity2={isArea ? 0.02 : 0}
         yAxisColor={theme.colors.border}
         xAxisColor={theme.colors.border}
         yAxisTextStyle={{
@@ -79,16 +101,27 @@ export function LineChartView({
         yAxisLabelSuffix={suffix}
         maxValue={yAxisMax}
         mostNegativeValue={yAxisMin}
+        noOfSectionsBelowXAxis={noOfSectionsBelowXAxis}
+        overflowBottom={35}
         initialSpacing={24}
         pointerConfig={{
           pointerStripUptoDataPoint: true,
-          pointerStripColor: color,
+          pointerStripColor: theme.colors.textSubtle,
           pointerStripWidth: 2,
           pointerColor: color,
+          pointer2Color: color2,
           radius: 6,
           activatePointersOnLongPress: false,
           autoAdjustPointerLabelPosition: true,
           pointerLabelComponent: (items: Array<{ value: number }>) => {
+            if (data2 && items.length > 1) {
+              return (
+                <View style={styles.tooltipBoxDual}>
+                  <Text style={[styles.tooltipText, {color: color}]}>{`${items[0].value.toFixed(suffix === "%" ? 1 : 0)}${suffix}`}</Text>
+                  <Text style={[styles.tooltipText, {color: color2}]}>{`${items[1].value.toFixed(suffix === "%" ? 1 : 0)}${suffix}`}</Text>
+                </View>
+              );
+            }
             const valString = `${items[0].value.toFixed(suffix === "%" ? 1 : 0)}${suffix}`;
             return (
               <View style={styles.tooltipBox}>
@@ -102,10 +135,11 @@ export function LineChartView({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   wrap: {
     gap: 12,
-    marginLeft: -6
+    marginLeft: -6,
+    paddingBottom: 15
   },
   empty: {
     fontFamily: "IBMPlexSans_400Regular",
@@ -137,5 +171,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: "IBMPlexSans_700Bold",
     fontWeight: "800"
+  },
+  tooltipBoxDual: {
+    backgroundColor: theme.colors.text,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    marginTop: -2,
+    marginLeft: -16,
+    gap: 4
   }
 });

@@ -59,7 +59,7 @@ export function requireGeminiApiKey(): string | null {
 }
 
 export function getGeminiModel(): string {
-  return process.env.EXPO_PUBLIC_GEMINI_MODEL ?? "gemma-3-4b-it";
+  return process.env.EXPO_PUBLIC_GEMINI_MODEL ?? "gemini-3.1-flash-lite";
 }
 
 /**

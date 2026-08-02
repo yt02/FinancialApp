@@ -3,6 +3,7 @@ import {
   BudgetStatus,
   CategorySpend,
   InsightData,
+  Investment,
   KPIData,
   MonthlySummary,
   Transaction
@@ -29,7 +30,7 @@ export function percentageLabel(value: number) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-export function getKpis(transactions: Transaction[], month?: string): KPIData {
+export function getKpis(transactions: Transaction[], investments: Investment[] = [], month?: string): KPIData {
   const filtered = month
     ? transactions.filter((transaction) => getMonthKey(transaction.date) === month)
     : transactions;
@@ -39,7 +40,13 @@ export function getKpis(transactions: Transaction[], month?: string): KPIData {
   const totalExpense = filtered
     .filter((transaction) => transaction.type === "expense")
     .reduce((sum, transaction) => sum + transaction.amount, 0);
-  const savings = totalIncome - totalExpense;
+
+  const filteredInvestments = month
+    ? investments.filter((inv) => getMonthKey(inv.date) === month)
+    : investments;
+  const totalInvestedInitial = filteredInvestments.reduce((sum, inv) => sum + inv.initialValue, 0);
+
+  const savings = totalIncome - totalExpense - totalInvestedInitial;
   const savingsRate = totalIncome > 0 ? savings / totalIncome : 0;
 
   return { totalIncome, totalExpense, savings, savingsRate };
@@ -100,9 +107,10 @@ export function getBudgetStatuses(
 export function getInsightData(
   transactions: Transaction[],
   budgets: Budget[],
+  investments: Investment[],
   month: string
 ): InsightData {
-  const kpis = getKpis(transactions, month);
+  const kpis = getKpis(transactions, investments, month);
   const categorySpend = getCategorySpend(transactions, month);
   const budgetStatuses = getBudgetStatuses(budgets, transactions, month);
 
@@ -116,17 +124,21 @@ export function getInsightData(
   };
 }
 
-export function getMonthlySummaries(transactions: Transaction[]): MonthlySummary[] {
-  const months = Array.from(new Set(transactions.map((transaction) => getMonthKey(transaction.date))))
-    .sort(compareMonthAsc);
+export function getMonthlySummaries(transactions: Transaction[], investments: Investment[] = []): MonthlySummary[] {
+  const months = Array.from(
+    new Set([
+      ...transactions.map((transaction) => getMonthKey(transaction.date)),
+      ...investments.map((inv) => getMonthKey(inv.date))
+    ])
+  ).sort(compareMonthAsc);
 
   return months.map((month) => ({
     month,
-    ...getKpis(transactions, month)
+    ...getKpis(transactions, investments, month)
   }));
 }
 
-export function getWeeklyKpis(transactions: Transaction[], weekKey: string): KPIData {
+export function getWeeklyKpis(transactions: Transaction[], investments: Investment[] = [], weekKey: string): KPIData {
   const filtered = transactions.filter(
     (transaction) => getWeekKey(transaction.date) === weekKey
   );
@@ -136,20 +148,29 @@ export function getWeeklyKpis(transactions: Transaction[], weekKey: string): KPI
   const totalExpense = filtered
     .filter((transaction) => transaction.type === "expense")
     .reduce((sum, transaction) => sum + transaction.amount, 0);
-  const savings = totalIncome - totalExpense;
+
+  const filteredInvestments = investments.filter(
+    (inv) => getWeekKey(inv.date) === weekKey
+  );
+  const totalInvestedInitial = filteredInvestments.reduce((sum, inv) => sum + inv.initialValue, 0);
+
+  const savings = totalIncome - totalExpense - totalInvestedInitial;
   const savingsRate = totalIncome > 0 ? savings / totalIncome : 0;
 
   return { totalIncome, totalExpense, savings, savingsRate };
 }
 
-export function getWeeklySummaries(transactions: Transaction[]): WeeklySummary[] {
+export function getWeeklySummaries(transactions: Transaction[], investments: Investment[] = []): WeeklySummary[] {
   const weeks = Array.from(
-    new Set(transactions.map((transaction) => getWeekKey(transaction.date)))
+    new Set([
+      ...transactions.map((transaction) => getWeekKey(transaction.date)),
+      ...investments.map((inv) => getWeekKey(inv.date))
+    ])
   ).sort();
 
   return weeks.map((weekKey) => ({
     weekKey,
-    ...getWeeklyKpis(transactions, weekKey)
+    ...getWeeklyKpis(transactions, investments, weekKey)
   }));
 }
 

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { PieChart } from "react-native-gifted-charts";
 
 import { CategorySpend } from "../types/finance";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { formatCurrency } from "../utils/finance";
 
 const PALETTE = ["#465E90", "#AEC6FF", "#7A91BC", "#D98A18", "#159A63", "#D84B5B"];
@@ -23,6 +23,9 @@ type ActiveItem = {
 } | null;
 
 export function PieChartView({ data }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const [activeItem, setActiveItem] = useState<ActiveItem>(null);
 
   const total = data.reduce((sum, item) => sum + item.amount, 0);
@@ -95,7 +98,7 @@ export function PieChartView({ data }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   container: {
     gap: 18,
     alignItems: "center"

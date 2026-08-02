@@ -14,12 +14,15 @@ import { ScreenContainer } from "../components/ScreenContainer";
 import { SectionCard } from "../components/SectionCard";
 import { useFinanceInsights } from "../hooks/useFinanceInsights";
 import { useResponsive } from "../hooks/useResponsive";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { useFinanceStore } from "../store/useFinanceStore";
 import { formatMonthLabel } from "../utils/date";
 import { formatCurrency, getMonthlySummaries, percentageLabel } from "../utils/finance";
 
 export function SummaryScreen() {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const { transactions } = useFinanceStore();
   const { data, isLoading, status, error, generate, refresh } = useFinanceInsights();
   const { isDesktop } = useResponsive();
@@ -312,6 +315,8 @@ function RollupTile({
   value: string;
   tone: "positive" | "negative" | "neutral";
 }) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
   return (
     <View style={styles.rollupTile}>
       <View style={styles.rollupTileHead}>
@@ -331,7 +336,7 @@ function RollupTile({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   conciergeCard: {
     backgroundColor: "rgba(70, 94, 144, 0.05)",
     borderRadius: theme.radii.xl,

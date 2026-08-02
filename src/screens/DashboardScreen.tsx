@@ -1,6 +1,7 @@
-import { useMemo } from "react";
-import { StyleSheet, View, Text } from "react-native";
-import { theme } from "../theme";
+import { useMemo, useState } from "react";
+import { StyleSheet, View, Text, Pressable } from "react-native";
+import { TrendingUp, TrendingDown, Landmark } from "lucide-react-native";
+import { useTheme } from "../providers/ThemeProvider";
 
 import { CategoryInsightsPanel } from "../components/dashboard/CategoryInsightsPanel";
 import { GoogleSyncCard } from "../components/dashboard/GoogleSyncCard";
@@ -8,6 +9,7 @@ import { WeeklyActivityCard } from "../components/dashboard/WeeklyActivityCard";
 import { KPICard } from "../components/KPICard";
 import { MonthPicker } from "../components/MonthPicker";
 import { ScreenContainer } from "../components/ScreenContainer";
+import { InvestmentsModal } from "../components/InvestmentsModal";
 import { useGoogleSync } from "../hooks/useGoogleSync";
 import { useResponsive } from "../hooks/useResponsive";
 import { useFinanceStore } from "../store/useFinanceStore";
@@ -21,25 +23,51 @@ import {
 import { getMonthKey } from "../utils/date";
 
 export function DashboardScreen() {
-  const { isDesktop } = useResponsive();
-  const { selectedMonth, setSelectedMonth, transactions, budgets } = useFinanceStore();
-  const sync = useGoogleSync();
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
 
-  const months = Array.from(new Set(transactions.map((t) => getMonthKey(t.date)))).sort();
+  const { isDesktop } = useResponsive();
+  const { selectedMonth, setSelectedMonth, transactions, budgets, investments } = useFinanceStore();
+  const sync = useGoogleSync();
+  const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
+
+  const months = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          selectedMonth,
+          ...transactions.map((t) => getMonthKey(t.date)),
+          ...investments.map((inv) => getMonthKey(inv.date))
+        ])
+      ).sort(),
+    [transactions, investments, selectedMonth]
+  );
   const availableMonths = months.length ? months : [selectedMonth];
 
   const kpis = useMemo(
-    () => getKpis(transactions, selectedMonth),
-    [transactions, selectedMonth]
+    () => getKpis(transactions, investments, selectedMonth),
+    [transactions, investments, selectedMonth]
   );
   const categorySpend = useMemo(
     () => getCategorySpend(transactions, selectedMonth),
     [transactions, selectedMonth]
   );
   const insights = useMemo(
-    () => getInsightData(transactions, budgets, selectedMonth),
-    [transactions, budgets, selectedMonth]
+    () => getInsightData(transactions, budgets, investments, selectedMonth),
+    [transactions, budgets, investments, selectedMonth]
   );
+
+  // Portfolio aggregates
+  const totalPrincipal = useMemo(
+    () => investments.reduce((sum, inv) => sum + inv.initialValue, 0),
+    [investments]
+  );
+  const totalCurrentValue = useMemo(
+    () => investments.reduce((sum, inv) => sum + inv.currentValue, 0),
+    [investments]
+  );
+  const netReturn = totalCurrentValue - totalPrincipal;
+  const returnPercentage = totalPrincipal > 0 ? (netReturn / totalPrincipal) * 100 : 0;
 
   return (
     <ScreenContainer>
@@ -86,6 +114,51 @@ export function DashboardScreen() {
         />
       </View>
 
+      {/* Investments Portfolio Card */}
+      <View style={styles.portfolioCard}>
+        <View style={styles.portfolioHeader}>
+          <View style={styles.portfolioTitleWrap}>
+            <Landmark size={20} color={theme.colors.primary} strokeWidth={2.2} />
+            <View>
+              <Text style={styles.portfolioTitle}>Investments Portfolio</Text>
+              <Text style={styles.portfolioSubtitle}>Real-time valuation of your investment assets</Text>
+            </View>
+          </View>
+          <Pressable style={styles.portfolioManageBtn} onPress={() => setPortfolioModalOpen(true)}>
+            <Text style={styles.portfolioManageBtnText}>Manage Portfolio</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.portfolioMetrics}>
+          <View style={styles.portfolioMetric}>
+            <Text style={styles.portfolioMetricLabel}>TOTAL VALUE</Text>
+            <Text style={styles.portfolioMetricValue}>{formatCurrency(totalCurrentValue)}</Text>
+          </View>
+          <View style={styles.portfolioMetric}>
+            <Text style={styles.portfolioMetricLabel}>INVESTED PRINCIPAL</Text>
+            <Text style={styles.portfolioMetricValue}>{formatCurrency(totalPrincipal)}</Text>
+          </View>
+          <View style={styles.portfolioMetric}>
+            <Text style={styles.portfolioMetricLabel}>UNREALIZED RETURN</Text>
+            <View style={styles.returnBadgeRow}>
+              {netReturn >= 0 ? (
+                <TrendingUp size={14} color={theme.colors.success} strokeWidth={2.5} />
+              ) : (
+                <TrendingDown size={14} color={theme.colors.danger} strokeWidth={2.5} />
+              )}
+              <Text
+                style={[
+                  styles.portfolioReturnText,
+                  { color: netReturn >= 0 ? theme.colors.success : theme.colors.danger }
+                ]}
+              >
+                {netReturn >= 0 ? "+" : ""}{formatCurrency(netReturn)} ({returnPercentage.toFixed(1)}%)
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
       {/* Weekly bar chart */}
       <WeeklyActivityCard transactions={transactions} />
 
@@ -98,11 +171,14 @@ export function DashboardScreen() {
 
       {/* Google Sheets sync panel */}
       <GoogleSyncCard {...sync} />
+
+      {/* Portfolio Management Modal */}
+      <InvestmentsModal visible={portfolioModalOpen} onClose={() => setPortfolioModalOpen(false)} />
     </ScreenContainer>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   headerRow: {
     flexDirection: "row",
     alignItems: "flex-end",
@@ -129,5 +205,85 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 16
+  },
+  portfolioCard: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.xl,
+    padding: 20,
+    gap: 20,
+    ...theme.shadows.soft
+  },
+  portfolioHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 12
+  },
+  portfolioTitleWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12
+  },
+  portfolioTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 18,
+    color: theme.colors.text,
+    fontWeight: "800"
+  },
+  portfolioSubtitle: {
+    fontFamily: "IBMPlexSans_400Regular",
+    fontSize: 13,
+    color: theme.colors.textSubtle
+  },
+  portfolioManageBtn: {
+    backgroundColor: theme.colors.primary,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    ...theme.shadows.soft
+  },
+  portfolioManageBtnText: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 13,
+    color: theme.colors.surface,
+    fontWeight: "700"
+  },
+  portfolioMetrics: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 16,
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: 16,
+    padding: 16
+  },
+  portfolioMetric: {
+    flex: 1,
+    minWidth: 120,
+    gap: 4
+  },
+  portfolioMetricLabel: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 10,
+    color: theme.colors.textSubtle,
+    letterSpacing: 1.1
+  },
+  portfolioMetricValue: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 16,
+    color: theme.colors.text,
+    fontWeight: "700"
+  },
+  returnBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4
+  },
+  portfolioReturnText: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 15,
+    fontWeight: "700"
   }
 });

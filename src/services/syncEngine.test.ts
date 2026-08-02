@@ -2,6 +2,7 @@ import { useFinanceStore } from "../store/useFinanceStore";
 import { restoreGoogleAuthState } from "./googleAuth";
 import {
   appendBudgets,
+  appendInvestments,
   appendSyncLogRow,
   appendTransactions,
   createSpreadsheet,
@@ -10,7 +11,7 @@ import {
   writeSummarySheet
 } from "./googleSheets";
 import { syncPendingDataToGoogleSheets } from "./syncEngine";
-import { Budget, SyncState, Transaction } from "../types/finance";
+import { Budget, SyncState, Transaction, Investment } from "../types/finance";
 
 jest.mock("../store/useFinanceStore", () => ({
   useFinanceStore: {
@@ -29,6 +30,7 @@ jest.mock("./googleSheets", () => ({
   ensureSpreadsheetStructure: jest.fn(),
   appendTransactions: jest.fn(),
   appendBudgets: jest.fn(),
+  appendInvestments: jest.fn(),
   appendSyncLogRow: jest.fn(),
   writeSummarySheet: jest.fn(),
   reconcileSheetDeletions: jest.fn()
@@ -37,12 +39,15 @@ jest.mock("./googleSheets", () => ({
 type MockStoreState = {
   transactions: Transaction[];
   budgets: Budget[];
+  investments: Investment[];
   syncState: SyncState;
   setSyncState: (patch: Partial<SyncState>) => void;
   markTransactionsSynced: (ids: string[], syncedAt?: string) => void;
   markBudgetsSynced: (ids: string[], syncedAt?: string) => void;
+  markInvestmentsSynced: (ids: string[], syncedAt?: string) => void;
   markTransactionsFailed: (ids: string[]) => void;
   markBudgetsFailed: (ids: string[]) => void;
+  markInvestmentsFailed: (ids: string[]) => void;
 };
 
 let currentStore: MockStoreState;
@@ -75,14 +80,30 @@ function makeBudget(id: string, status: Budget["syncStatus"]): Budget {
   };
 }
 
+function makeInvestment(id: string, status: Investment["syncStatus"]): Investment {
+  return {
+    id,
+    date: "2026-04-01",
+    name: "ETF",
+    initialValue: 100,
+    currentValue: 120,
+    syncStatus: status,
+    createdAt: "2026-04-01T00:00:00.000Z",
+    updatedAt: "2026-04-01T00:00:00.000Z",
+    lastSyncedAt: status === "synced" ? "2026-04-01T00:00:00.000Z" : undefined
+  };
+}
+
 function createStoreState(params: {
   transactions: Transaction[];
   budgets: Budget[];
+  investments?: Investment[];
   syncState?: Partial<SyncState>;
 }): MockStoreState {
   const state: MockStoreState = {
     transactions: params.transactions,
     budgets: params.budgets,
+    investments: params.investments || [],
     syncState: {
       googleConnected: true,
       syncInProgress: false,
@@ -119,6 +140,17 @@ function createStoreState(params: {
           : item
       );
     },
+    markInvestmentsSynced: (ids, syncedAt) => {
+      state.investments = state.investments.map((item) =>
+        ids.includes(item.id)
+          ? {
+              ...item,
+              syncStatus: "synced",
+              lastSyncedAt: syncedAt
+            }
+          : item
+      );
+    },
     markTransactionsFailed: (ids) => {
       state.transactions = state.transactions.map((item) =>
         ids.includes(item.id)
@@ -131,6 +163,16 @@ function createStoreState(params: {
     },
     markBudgetsFailed: (ids) => {
       state.budgets = state.budgets.map((item) =>
+        ids.includes(item.id)
+          ? {
+              ...item,
+              syncStatus: "failed"
+            }
+          : item
+      );
+    },
+    markInvestmentsFailed: (ids) => {
+      state.investments = state.investments.map((item) =>
         ids.includes(item.id)
           ? {
               ...item,
@@ -166,13 +208,15 @@ beforeEach(() => {
 
   (appendTransactions as jest.Mock).mockResolvedValue(undefined);
   (appendBudgets as jest.Mock).mockResolvedValue(undefined);
+  (appendInvestments as jest.Mock).mockResolvedValue(undefined);
   (appendSyncLogRow as jest.Mock).mockResolvedValue(undefined);
   (writeSummarySheet as jest.Mock).mockResolvedValue(undefined);
   (reconcileSheetDeletions as jest.Mock).mockResolvedValue(0);
 
   currentStore = createStoreState({
     transactions: [],
-    budgets: []
+    budgets: [],
+    investments: []
   });
 
   (useFinanceStore.getState as jest.Mock).mockImplementation(() => currentStore);
@@ -182,7 +226,8 @@ describe("syncPendingDataToGoogleSheets", () => {
   it("returns noop when there is nothing to sync", async () => {
     currentStore = createStoreState({
       transactions: [makeTransaction("tx-synced", "synced")],
-      budgets: [makeBudget("budget-synced", "synced")]
+      budgets: [makeBudget("budget-synced", "synced")],
+      investments: [makeInvestment("inv-synced", "synced")]
     });
 
     const summary = await syncPendingDataToGoogleSheets("all_unsynced");
@@ -190,12 +235,12 @@ describe("syncPendingDataToGoogleSheets", () => {
     expect(summary.status).toBe("noop");
     expect(summary.transactionsAttempted).toBe(0);
     expect(summary.budgetsAttempted).toBe(0);
+    expect(summary.investmentsAttempted).toBe(0);
     expect(summary.transactionsDeleted).toBe(0);
     expect(summary.budgetsDeleted).toBe(0);
+    expect(summary.investmentsDeleted).toBe(0);
     expect(currentStore.syncState.lastSyncStatus).toBe("noop");
     expect(currentStore.syncState.syncHistory).toHaveLength(1);
-    // restoreGoogleAuthState IS now called even on noop runs because deletion
-    // reconciliation requires connecting to the spreadsheet to check for stale rows.
     expect(restoreGoogleAuthState).toHaveBeenCalledTimes(1);
   });
 
@@ -206,7 +251,8 @@ describe("syncPendingDataToGoogleSheets", () => {
         makeTransaction("tx-pending", "pending"),
         makeTransaction("tx-synced", "synced")
       ],
-      budgets: [makeBudget("budget-failed", "failed"), makeBudget("budget-pending", "pending")]
+      budgets: [makeBudget("budget-failed", "failed"), makeBudget("budget-pending", "pending")],
+      investments: [makeInvestment("inv-failed", "failed"), makeInvestment("inv-pending", "pending")]
     });
 
     const summary = await syncPendingDataToGoogleSheets("failed_only");
@@ -214,13 +260,17 @@ describe("syncPendingDataToGoogleSheets", () => {
     expect(summary.status).toBe("success");
     expect(summary.transactionsAttempted).toBe(1);
     expect(summary.budgetsAttempted).toBe(1);
+    expect(summary.investmentsAttempted).toBe(1);
     expect(summary.transactionsExported).toBe(1);
     expect(summary.budgetsExported).toBe(1);
+    expect(summary.investmentsExported).toBe(1);
 
     const transactionsArg = (appendTransactions as jest.Mock).mock.calls[0][2] as Transaction[];
     const budgetsArg = (appendBudgets as jest.Mock).mock.calls[0][2] as Budget[];
+    const investmentsArg = (appendInvestments as jest.Mock).mock.calls[0][2] as Investment[];
     expect(transactionsArg.map((item) => item.id)).toEqual(["tx-failed"]);
     expect(budgetsArg.map((item) => item.id)).toEqual(["budget-failed"]);
+    expect(investmentsArg.map((item) => item.id)).toEqual(["inv-failed"]);
     expect(currentStore.syncState.lastSyncStatus).toBe("success");
     expect(currentStore.syncState.syncHistory[0]?.mode).toBe("failed_only");
   });
@@ -228,7 +278,8 @@ describe("syncPendingDataToGoogleSheets", () => {
   it("returns partial when one entity type fails and the other succeeds", async () => {
     currentStore = createStoreState({
       transactions: [makeTransaction("tx-pending", "pending")],
-      budgets: [makeBudget("budget-pending", "pending")]
+      budgets: [makeBudget("budget-pending", "pending")],
+      investments: []
     });
 
     (appendTransactions as jest.Mock).mockRejectedValueOnce(new Error("Transactions append failed"));
@@ -245,17 +296,16 @@ describe("syncPendingDataToGoogleSheets", () => {
   });
 
   it("reconciles deletions: removes sheet rows whose local_id no longer exists", async () => {
-    // The sheet has tx-1 and tx-2; locally only tx-1 remains (tx-2 was deleted).
-    // reconcileSheetDeletions should be called and returns 1 deletion.
     currentStore = createStoreState({
       transactions: [makeTransaction("tx-1", "synced")],
-      budgets: [makeBudget("budget-1", "synced")]
+      budgets: [makeBudget("budget-1", "synced")],
+      investments: [makeInvestment("inv-1", "synced")],
+      syncState: { lastSyncAt: "2026-04-01T00:00:00.000Z" }
     });
 
     (reconcileSheetDeletions as jest.Mock).mockImplementation(
       (_token: string, _sheetId: string, sheetName: string) => {
-        // Simulate 1 stale transaction row deleted, 0 budget rows deleted.
-        return Promise.resolve(sheetName === "Transactions" ? 1 : 0);
+        return Promise.resolve(sheetName === "Transactions" ? 1 : sheetName === "Investments" ? 2 : 0);
       }
     );
 
@@ -273,10 +323,32 @@ describe("syncPendingDataToGoogleSheets", () => {
       "Budgets",
       new Set(["budget-1"])
     );
+    expect(reconcileSheetDeletions).toHaveBeenCalledWith(
+      "token",
+      "sheet-1",
+      "Investments",
+      new Set(["inv-1"])
+    );
     expect(summary.transactionsDeleted).toBe(1);
     expect(summary.budgetsDeleted).toBe(0);
-    // Status should be success (something was deleted)
+    expect(summary.investmentsDeleted).toBe(2);
     expect(summary.status).toBe("success");
     expect(currentStore.syncState.lastSyncStatus).toBe("success");
+  });
+
+  it("syncs pending investments successfully", async () => {
+    currentStore = createStoreState({
+      transactions: [],
+      budgets: [],
+      investments: [makeInvestment("inv-pending", "pending")]
+    });
+
+    const summary = await syncPendingDataToGoogleSheets("all_unsynced");
+
+    expect(summary.status).toBe("success");
+    expect(summary.investmentsAttempted).toBe(1);
+    expect(summary.investmentsExported).toBe(1);
+    expect(appendInvestments).toHaveBeenCalledTimes(1);
+    expect(currentStore.investments[0].syncStatus).toBe("synced");
   });
 });

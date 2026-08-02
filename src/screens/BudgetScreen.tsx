@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View, Platform } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View, Modal, ScrollView } from "react-native";
+import { Edit2, X } from "lucide-react-native";
+import { PieChart } from "react-native-gifted-charts";
 
 import { EXPENSE_CATEGORIES } from "../constants/categories";
 import { CategorySelectorField, LabeledInput } from "../components/FormControls";
 import { MonthPicker } from "../components/MonthPicker";
 import { ScreenContainer } from "../components/ScreenContainer";
-import { SectionCard } from "../components/SectionCard";
-import { useResponsive } from "../hooks/useResponsive";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { useFinanceStore } from "../store/useFinanceStore";
 import { getColorEntry } from "../constants/categoryColors";
 import { ICON_MAP } from "../constants/categoryIcons";
@@ -15,14 +15,16 @@ import { getMonthKey } from "../utils/date";
 import { formatCurrency, getBudgetStatuses } from "../utils/finance";
 import { sanitizeAmountInput } from "../utils/input";
 
-
-
 export function BudgetScreen() {
-  const { budgets, transactions, selectedMonth, setSelectedMonth, addBudget, deleteBudget, customCategories } =
-    useFinanceStore();
-  const { isDesktop } = useResponsive();
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
+  const { budgets, transactions, selectedMonth, setSelectedMonth, addBudget, deleteBudget, customCategories } = useFinanceStore();
+  
+  const [showAddModal, setShowAddModal] = useState(false);
   const [category, setCategory] = useState<string>("Housing");
   const [amount, setAmount] = useState<string>("");
+
   const months = useMemo(
     () =>
       Array.from(
@@ -44,8 +46,6 @@ export function BudgetScreen() {
     },
     { budget: 0, actual: 0 }
   );
-  const totalRemaining = totals.budget - totals.actual;
-  const overCount = statuses.filter((status) => status.isOverBudget).length;
 
   function submit() {
     const parsed = Number(amount);
@@ -55,17 +55,11 @@ export function BudgetScreen() {
     }
     addBudget({ month: selectedMonth, category, amount: parsed });
     
-    if (Platform.OS === "web") {
-      window.alert("Budget saved successfully.");
-    } else {
-      Alert.alert("Success", "Budget saved successfully.");
-    }
-
     setAmount("");
+    setShowAddModal(false);
   }
 
   function copyPreviousMonth() {
-    // Find the most-recent month with budgets that is strictly before selectedMonth.
     const previousMonths = budgets
       .map((b) => b.month)
       .filter((m) => m < selectedMonth)
@@ -74,10 +68,7 @@ export function BudgetScreen() {
 
     const sourceMonth = previousMonths[0];
     if (!sourceMonth) {
-      Alert.alert(
-        "No previous budgets",
-        "There are no budgets from a previous month to copy."
-      );
+      Alert.alert("No previous budgets", "There are no budgets from a previous month to copy.");
       return;
     }
 
@@ -88,10 +79,7 @@ export function BudgetScreen() {
 
     const toAdd = sourceBudgets.filter((b) => !existingCategories.has(b.category));
     if (!toAdd.length) {
-      Alert.alert(
-        "Already copied",
-        `All categories from ${sourceMonth} are already set for this month.`
-      );
+      Alert.alert("Already copied", `All categories from ${sourceMonth} are already set for this month.`);
       return;
     }
 
@@ -99,131 +87,80 @@ export function BudgetScreen() {
       addBudget({ month: selectedMonth, category: budget.category, amount: budget.amount });
     }
 
-    Alert.alert(
-      "Budgets copied",
-      `Copied ${toAdd.length} categor${toAdd.length === 1 ? "y" : "ies"} from ${sourceMonth}.`
-    );
+    Alert.alert("Budgets copied", `Copied ${toAdd.length} categor${toAdd.length === 1 ? "y" : "ies"} from ${sourceMonth}.`);
   }
 
+  // Pie Chart Data
+  const donutData = totals.budget > 0 ? [
+    { value: totals.actual, color: "#06B6D4" },
+    { value: Math.max(totals.budget - totals.actual, 0), color: theme.colors.surfaceMuted }
+  ] : [{ value: 1, color: theme.colors.surfaceMuted }];
+
   return (
-    <ScreenContainer>
-      <MonthPicker months={months} selectedMonth={selectedMonth} onChange={setSelectedMonth} />
-
-      <View style={[styles.summaryRow, isDesktop && styles.summaryRowDesktop]}>
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryLabel}>Total Budget</Text>
-          <Text style={styles.summaryValue}>{formatCurrency(totals.budget)}</Text>
-          <Text style={styles.summaryMeta}>{statuses.length} categories</Text>
+    <View style={styles.mainWrapper}>
+      <ScreenContainer>
+        <View style={styles.monthPickerWrap}>
+          <MonthPicker months={months} selectedMonth={selectedMonth} onChange={setSelectedMonth} />
         </View>
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryLabel}>Total Spend</Text>
-          <Text style={styles.summaryValue}>{formatCurrency(totals.actual)}</Text>
-          <Text style={styles.summaryMeta}>
-            {totals.budget > 0
-              ? `${Math.round((totals.actual / totals.budget) * 100)}% of plan`
-              : "No plan set"}
-          </Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryLabel}>Remaining</Text>
-          <Text
-            style={[
-              styles.summaryValue,
-              totalRemaining < 0 ? styles.summaryValueDanger : styles.summaryValueSuccess
-            ]}
-          >
-            {formatCurrency(totalRemaining)}
-          </Text>
-          <Text style={styles.summaryMeta}>
-            {overCount > 0 ? `${overCount} over budget` : "All within budget"}
-          </Text>
-        </View>
-      </View>
 
-      <View style={[styles.layout, isDesktop && styles.layoutDesktop]}>
-        <SectionCard
-          title="Set Category Budget"
-          subtitle="One budget per category per month."
-          style={[styles.flexCard, isDesktop && styles.formCard]}
-        >
-          <CategorySelectorField
-            label="Category"
-            builtInOptions={[...EXPENSE_CATEGORIES]}
-            value={category}
-            onChange={setCategory}
-            categoryType="expense"
-            fixedType
-          />
-          <LabeledInput
-            label="Budget Amount"
-            value={amount}
-            onChangeText={(value) => setAmount(sanitizeAmountInput(value))}
-            placeholder="0.00"
-            keyboardType="decimal-pad"
-            inputMode="decimal"
-          />
-          <Pressable
-            onPress={submit}
-            style={styles.primaryButton}
-            accessibilityRole="button"
-            accessibilityLabel="Save budget"
-          >
-            <Text style={styles.primaryButtonLabel}>Save Budget</Text>
-          </Pressable>
-          <Pressable
-            onPress={copyPreviousMonth}
-            style={styles.copyButton}
-            accessibilityRole="button"
-            accessibilityLabel="Copy budgets from previous month"
-          >
-            <Text style={styles.copyButtonLabel}>Copy Previous Month</Text>
-          </Pressable>
-        </SectionCard>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {/* Central Donut Chart */}
+          <View style={styles.donutContainer}>
+            <PieChart
+              donut
+              radius={100}
+              innerRadius={80}
+              data={donutData}
+              innerCircleColor={theme.colors.background}
+              centerLabelComponent={() => (
+                <View style={styles.donutCenter}>
+                  <Text style={styles.donutCenterLabel}>Total Spent</Text>
+                  <Text style={styles.donutCenterValue}>{formatCurrency(totals.actual).replace("RM ", "RM")}</Text>
+                  <Text style={styles.donutCenterSub}>of {formatCurrency(totals.budget)}</Text>
+                </View>
+              )}
+            />
+          </View>
 
-        <SectionCard
-          title="Budget Control"
-          subtitle="Actual spend is matched by category and month."
-          style={styles.flexCard}
-        >
-          <View style={styles.table}>
+          {/* Categories Title */}
+          <Text style={styles.sectionTitle}>Categories</Text>
+
+          {/* Category Cards */}
+          <View style={styles.categoriesList}>
             {statuses.length ? (
               statuses.map((status) => {
                 const ratio = status.budget > 0 ? status.actual / status.budget : 0;
                 const percent = Math.round(ratio * 100);
                 const fillWidth = `${Math.min(Math.max(ratio, 0), 1) * 100}%` as const;
+                
+                const customCat = customCategories.find(c => c.name === status.category && c.type === "expense");
+                const IconComp = customCat ? (ICON_MAP[customCat.icon] ?? ICON_MAP["Wallet"]) : ICON_MAP["Wallet"];
+                const colorEntry = customCat
+                  ? getColorEntry(customCat.color)
+                  : { bg: theme.colors.surfaceMuted, color: theme.colors.textMuted };
+
                 return (
-                  <View key={status.budgetId} style={styles.row}>
-                    <View style={styles.rowHead}>
-                      {/* Resolve custom category icon if one exists */}
-                      {(() => {
-                        const customCat = customCategories.find(
-                          (c) => c.name === status.category && c.type === "expense"
-                        );
-                        if (customCat) {
-                          const IconComp = ICON_MAP[customCat.icon] ?? ICON_MAP["Wallet"];
-                          const colorEntry = getColorEntry(customCat.color);
-                          return (
-                            <View style={[styles.catIconWrap, { backgroundColor: colorEntry.bg }]}>
-                              <IconComp color={colorEntry.color} size={16} strokeWidth={2.1} />
-                            </View>
-                          );
-                        }
-                        return null;
-                      })()}
-                      <Text style={styles.category}>{status.category}</Text>
-                      <Text
-                        style={[
-                          styles.remaining,
-                          status.isOverBudget && styles.overBudget
-                        ]}
-                      >
-                        {formatCurrency(status.remaining)}
-                      </Text>
+                  <View key={status.budgetId} style={styles.categoryCard}>
+                    <View style={styles.categoryHeader}>
+                      <View style={[styles.catIconWrap, { backgroundColor: colorEntry.bg }]}>
+                        <IconComp color={colorEntry.color} size={20} strokeWidth={2.1} />
+                      </View>
+                      <View style={styles.categoryInfo}>
+                        <Text style={styles.categoryName}>{status.category}</Text>
+                        <Text style={[styles.categoryLeft, status.isOverBudget && styles.textDanger]}>
+                          {status.isOverBudget ? `Over: ${formatCurrency(Math.abs(status.remaining))}` : `Left: ${formatCurrency(status.remaining)}`}
+                        </Text>
+                      </View>
+                      <View style={styles.categoryAmounts}>
+                        <Text style={styles.categoryTotal}>
+                          <Text style={styles.categoryActual}>{formatCurrency(status.actual)}</Text> / {formatCurrency(status.budget)}
+                        </Text>
+                        <Pressable onPress={() => deleteBudget(status.budgetId)} style={styles.deleteBtn}>
+                           <X color={theme.colors.danger} size={16} />
+                        </Pressable>
+                      </View>
                     </View>
-                    <Text style={styles.meta}>
-                      {formatCurrency(status.actual)} of {formatCurrency(status.budget)}
-                      {status.budget > 0 ? ` • ${percent}%` : ""}
-                    </Text>
+                    
                     <View style={styles.progressTrack}>
                       <View
                         style={[
@@ -233,220 +170,254 @@ export function BudgetScreen() {
                         ]}
                       />
                     </View>
-                    <View style={styles.rowFooter}>
-                      <Text
-                        style={[
-                          styles.statusPill,
-                          status.isOverBudget ? styles.statusPillDanger : styles.statusPillSuccess
-                        ]}
-                      >
-                        {status.isOverBudget ? "Over budget" : "On track"}
-                      </Text>
-                      <Pressable
-                        onPress={() => deleteBudget(status.budgetId)}
-                        style={styles.deletePill}
-                      >
-                        <Text style={styles.deleteLink}>Remove</Text>
-                      </Pressable>
-                    </View>
                   </View>
                 );
               })
             ) : (
-              <Text style={styles.empty}>No budgets for this month yet.</Text>
+              <Text style={styles.empty}>No budgets set for this month.</Text>
             )}
           </View>
-        </SectionCard>
-      </View>
-    </ScreenContainer>
+        </ScrollView>
+      </ScreenContainer>
+
+      {/* FAB */}
+      <Pressable style={styles.fab} onPress={() => setShowAddModal(true)}>
+        <Edit2 color={theme.colors.surface} size={24} />
+      </Pressable>
+
+      {/* Add Budget Modal */}
+      <Modal visible={showAddModal} animationType="slide" transparent={true} onRequestClose={() => setShowAddModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Set Category Budget</Text>
+              <Pressable onPress={() => setShowAddModal(false)}>
+                <X color={theme.colors.text} size={24} />
+              </Pressable>
+            </View>
+            <CategorySelectorField
+              label="Category"
+              builtInOptions={[...EXPENSE_CATEGORIES]}
+              value={category}
+              onChange={setCategory}
+              categoryType="expense"
+              fixedType
+            />
+            <LabeledInput
+              label="Budget Amount"
+              value={amount}
+              onChangeText={(value) => setAmount(sanitizeAmountInput(value))}
+              placeholder="0.00"
+              keyboardType="decimal-pad"
+              inputMode="decimal"
+            />
+            <View style={styles.modalActions}>
+              <Pressable onPress={submit} style={[styles.primaryButton, {flex: 1}]}>
+                <Text style={styles.primaryButtonLabel}>Save</Text>
+              </Pressable>
+              <Pressable onPress={copyPreviousMonth} style={[styles.copyButton, {flex: 1}]}>
+                <Text style={styles.copyButtonLabel}>Copy Prior</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  summaryRow: {
-    flexDirection: "column",
-    gap: 12
-  },
-  summaryRowDesktop: {
-    flexDirection: "row"
-  },
-  summaryCard: {
+const createStyles = (theme: any) => StyleSheet.create({
+  mainWrapper: {
     flex: 1,
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radii.xl,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    padding: 18,
-    gap: 6,
-    ...theme.shadows.soft
+    backgroundColor: "transparent",
   },
-  catIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+  monthPickerWrap: {
     alignItems: "center",
-    justifyContent: "center"
+    marginVertical: 10,
   },
-  summaryLabel: {
-    fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 10,
-    color: theme.colors.primary,
-    textTransform: "uppercase",
-    letterSpacing: 1.4,
-    fontWeight: "700"
+  scrollContent: {
+    paddingBottom: 140, // Space for FAB + Navigation bar
+    paddingHorizontal: 20,
+    gap: 24,
   },
-  summaryValue: {
+  donutContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    marginVertical: 20,
+  },
+  donutCenter: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  donutCenterLabel: {
     fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 22,
+    fontSize: 12,
+    color: theme.colors.textMuted,
+    marginBottom: 4,
+  },
+  donutCenterValue: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 28,
+    fontWeight: "800",
     color: theme.colors.text,
-    fontWeight: "800"
   },
-  summaryValueSuccess: {
-    color: theme.colors.success
-  },
-  summaryValueDanger: {
-    color: theme.colors.danger
-  },
-  summaryMeta: {
+  donutCenterSub: {
     fontFamily: "IBMPlexSans_400Regular",
     fontSize: 12,
-    color: theme.colors.textMuted
+    color: theme.colors.textSubtle,
+    marginTop: 4,
   },
-  layout: {
-    flexDirection: "column",
-    gap: 20
+  sectionTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 20,
+    fontWeight: "800",
+    color: theme.colors.text,
+    marginTop: 8,
   },
-  layoutDesktop: {
+  categoriesList: {
+    gap: 16,
+  },
+  categoryCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: 24,
+    padding: 16,
+    gap: 16,
+  },
+  categoryHeader: {
     flexDirection: "row",
-    alignItems: "flex-start"
+    alignItems: "center",
   },
-  flexCard: {
-    flex: 1
+  catIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 16,
   },
-  formCard: {
-    maxWidth: 420
+  categoryInfo: {
+    flex: 1,
+  },
+  categoryName: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 16,
+    color: theme.colors.text,
+    fontWeight: "700",
+  },
+  categoryLeft: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 13,
+    color: "#06B6D4",
+    marginTop: 4,
+  },
+  textDanger: {
+    color: theme.colors.danger,
+  },
+  categoryAmounts: {
+    alignItems: "flex-end",
+    gap: 6
+  },
+  categoryTotal: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 13,
+    color: theme.colors.textMuted,
+  },
+  categoryActual: {
+    color: theme.colors.text,
+  },
+  deleteBtn: {
+    padding: 4,
+  },
+  progressTrack: {
+    height: 8,
+    backgroundColor: theme.colors.backgroundMuted,
+    borderRadius: 4,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    backgroundColor: "#06B6D4",
+    borderRadius: 4,
+  },
+  progressFillDanger: {
+    backgroundColor: theme.colors.danger,
+  },
+  empty: {
+    fontFamily: "IBMPlexSans_400Regular",
+    color: theme.colors.textMuted,
+    textAlign: "center",
+    marginTop: 24,
+  },
+  fab: {
+    position: "absolute",
+    bottom: 120, // Raised to avoid bottom navigation bar
+    right: 24,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "#06B6D4",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 5,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(2, 6, 23, 0.8)",
+    justifyContent: "flex-end",
+  },
+  modalContent: {
+    backgroundColor: theme.colors.surface,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    padding: 24,
+    paddingBottom: 48,
+    gap: 16,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
+  },
+  modalTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 20,
+    fontWeight: "800",
+    color: theme.colors.text,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8
   },
   primaryButton: {
-    alignSelf: "flex-start",
     borderRadius: 18,
     paddingHorizontal: 18,
-    paddingVertical: 13,
+    paddingVertical: 14,
     backgroundColor: theme.colors.primary,
-    ...theme.shadows.soft
+    alignItems: "center",
   },
   primaryButtonLabel: {
     fontFamily: "IBMPlexSans_700Bold",
     color: theme.colors.surface,
-    fontWeight: "800"
+    fontWeight: "800",
+    fontSize: 16,
   },
   copyButton: {
-    alignSelf: "flex-start",
     borderRadius: 18,
     paddingHorizontal: 18,
-    paddingVertical: 13,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border
+    paddingVertical: 14,
+    backgroundColor: theme.colors.surfaceMuted,
+    alignItems: "center",
   },
   copyButtonLabel: {
     fontFamily: "IBMPlexSans_700Bold",
-    color: theme.colors.textMuted,
-    fontWeight: "700"
-  },
-  table: {
-    gap: 12
-  },
-  row: {
-    gap: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 20,
-    padding: 14,
-    backgroundColor: theme.colors.surface,
-    ...theme.shadows.soft
-  },
-  rowHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12
-  },
-  rowFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 4
-  },
-  category: {
-    fontFamily: "IBMPlexSans_700Bold",
     color: theme.colors.text,
-    fontWeight: "800"
+    fontWeight: "800",
+    fontSize: 16,
   },
-  meta: {
-    fontFamily: "IBMPlexSans_400Regular",
-    color: theme.colors.textMuted,
-    fontSize: 13,
-    lineHeight: 18
-  },
-  progressTrack: {
-    height: 8,
-    borderRadius: theme.radii.pill,
-    backgroundColor: theme.colors.surfaceRaised,
-    overflow: "hidden"
-  },
-  progressFill: {
-    height: "100%",
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.pill
-  },
-  progressFillDanger: {
-    backgroundColor: theme.colors.danger
-  },
-  remaining: {
-    fontFamily: "IBMPlexSans_700Bold",
-    color: theme.colors.success,
-    fontWeight: "800"
-  },
-  overBudget: {
-    color: theme.colors.danger
-  },
-  statusPill: {
-    fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 11,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: theme.radii.pill,
-    overflow: "hidden"
-  },
-  statusPillSuccess: {
-    backgroundColor: theme.colors.successSoft,
-    color: theme.colors.success
-  },
-  statusPillDanger: {
-    backgroundColor: theme.colors.dangerSoft,
-    color: theme.colors.danger
-  },
-  deletePill: {
-    backgroundColor: theme.colors.dangerSoft,
-    borderRadius: theme.radii.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 7
-  },
-  deleteLink: {
-    fontFamily: "IBMPlexSans_700Bold",
-    color: theme.colors.danger,
-    fontWeight: "700",
-    fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.8
-  },
-  empty: {
-    fontFamily: "IBMPlexSans_400Regular",
-    color: theme.colors.textMuted
-  }
 });
-

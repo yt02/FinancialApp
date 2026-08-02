@@ -49,7 +49,7 @@ import { SplitBillModal } from "../components/SplitBillModal";
 import { scanTransactionFromImage } from "../services/receiptScanner";
 import { useResponsive } from "../hooks/useResponsive";
 import { triggerBouncyLayout } from "../utils/animations";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { Transaction, ReceiptItem } from "../types/finance";
 import { useFinanceStore } from "../store/useFinanceStore";
 import { getCurrentDateISO } from "../utils/date";
@@ -72,6 +72,7 @@ type ScanBannerState = {
 };
 
 type ActivityFilter = "all" | "income" | "expense";
+type SortOption = "date-desc" | "date-asc" | "amount-desc" | "amount-asc";
 
 const initialDraft: DraftState = {
   date: getCurrentDateISO(),
@@ -87,13 +88,20 @@ const FILTERS: Array<{ key: ActivityFilter; label: string }> = [
   { key: "expense", label: "Expense" }
 ];
 
+const SORT_OPTIONS: Array<{ key: SortOption; label: string }> = [
+  { key: "date-desc", label: "Date (Newest)" },
+  { key: "date-asc", label: "Date (Oldest)" },
+  { key: "amount-desc", label: "Amount (Highest)" },
+  { key: "amount-asc", label: "Amount (Lowest)" }
+];
+
 
 
 function formatAmountDraft(amount: number) {
   return amount.toFixed(2);
 }
 
-function getActivityVisual(transaction: Transaction) {
+function getActivityVisual(transaction: Transaction, theme: any) {
   if (transaction.type === "income") {
     switch (transaction.category) {
       case "Salary":
@@ -142,6 +150,9 @@ function getActivityVisual(transaction: Transaction) {
 }
 
 export function TransactionsScreen() {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const { transactions, addTransaction, updateTransaction, deleteTransaction } = useFinanceStore();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftState>(initialDraft);
@@ -150,6 +161,7 @@ export function TransactionsScreen() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanBanner, setScanBanner] = useState<ScanBannerState | null>(null);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("date-desc");
   const [searchQuery, setSearchQuery] = useState("");
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [scannedItems, setScannedItems] = useState<ReceiptItem[]>([]);
@@ -169,15 +181,36 @@ export function TransactionsScreen() {
 
     const q = searchQuery.trim().toLowerCase();
     if (q) {
-      list = list.filter(
-        (t) =>
-          t.category.toLowerCase().includes(q) ||
-          (t.description ?? "").toLowerCase().includes(q)
-      );
+      list = list.filter((t) => {
+        const categoryMatch = t.category.toLowerCase().includes(q);
+        const descriptionMatch = (t.description ?? "").toLowerCase().includes(q);
+        const amountMatch = t.amount.toString().includes(q);
+        const formattedAmountMatch = formatCurrency(t.amount).toLowerCase().includes(q);
+        const dateMatch = t.date.includes(q);
+        const typeMatch = t.type.toLowerCase().includes(q);
+
+        return categoryMatch || descriptionMatch || amountMatch || formattedAmountMatch || dateMatch || typeMatch;
+      });
     }
 
+    list = [...list].sort((a, b) => {
+      if (sortBy === "date-desc") {
+        return b.date.localeCompare(a.date);
+      }
+      if (sortBy === "date-asc") {
+        return a.date.localeCompare(b.date);
+      }
+      if (sortBy === "amount-desc") {
+        return b.amount - a.amount;
+      }
+      if (sortBy === "amount-asc") {
+        return a.amount - b.amount;
+      }
+      return 0;
+    });
+
     return list;
-  }, [activityFilter, searchQuery, transactions]);
+  }, [activityFilter, searchQuery, sortBy, transactions]);
 
   function resetForm(type: DraftState["type"] = "income") {
     setDraft({
@@ -502,7 +535,7 @@ export function TransactionsScreen() {
             style={styles.searchInput}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search by category or description…"
+            placeholder="Search transactions (category, detail, amount, date)…"
             placeholderTextColor={theme.colors.textSubtle}
             returnKeyType="search"
             clearButtonMode="while-editing"
@@ -531,6 +564,31 @@ export function TransactionsScreen() {
               );
             })}
           </View>
+          <View style={styles.sortContainer}>
+            <Text style={styles.sortLabel}>Sort by:</Text>
+            <View style={styles.sortRow}>
+              {SORT_OPTIONS.map((opt) => {
+                const isActive = sortBy === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    onPress={() => {
+                      triggerBouncyLayout();
+                      setSortBy(opt.key);
+                    }}
+                    style={[styles.sortPill, isActive && styles.sortPillActive]}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`Sort by: ${opt.label}`}
+                    accessibilityState={{ selected: isActive }}
+                  >
+                    <Text style={[styles.sortPillLabel, isActive && styles.sortPillLabelActive]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
 
         <FlatList
@@ -543,7 +601,7 @@ export function TransactionsScreen() {
           removeClippedSubviews
           style={styles.activityList}
           renderItem={({ item: transaction }) => {
-            const visual = getActivityVisual(transaction);
+            const visual = getActivityVisual(transaction, theme);
             const Icon = visual.icon;
             const isEditing = editingId === transaction.id;
 
@@ -635,7 +693,7 @@ export function TransactionsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   scannerCard: {
     gap: 14,
     padding: 16,
@@ -841,6 +899,48 @@ const styles = StyleSheet.create({
   },
   filterLabelActive: {
     color: theme.colors.text
+  },
+  sortContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4
+  },
+  sortLabel: {
+    fontFamily: "IBMPlexSans_700Bold",
+    color: theme.colors.textSubtle,
+    fontSize: 11,
+    textTransform: "uppercase",
+    letterSpacing: 1,
+    fontWeight: "700",
+    minWidth: 50
+  },
+  sortRow: {
+    flexDirection: "row",
+    gap: 6,
+    flexWrap: "wrap",
+    flex: 1
+  },
+  sortPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: theme.radii.pill,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border
+  },
+  sortPillActive: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary
+  },
+  sortPillLabel: {
+    fontFamily: "IBMPlexSans_600SemiBold",
+    color: theme.colors.textMuted,
+    fontSize: 12,
+    fontWeight: "600"
+  },
+  sortPillLabelActive: {
+    color: theme.colors.surface
   },
   activityList: {
     gap: 18,

@@ -22,7 +22,8 @@ import { SummaryScreen } from "./src/screens/SummaryScreen";
 import { TransactionsScreen } from "./src/screens/TransactionsScreen";
 import { useResponsive } from "./src/hooks/useResponsive";
 import { Sidebar, BottomBar, TABS, TabKey } from "./src/components/Navigation";
-import { theme } from "./src/theme";
+import { ThemeProvider, useTheme } from "./src/providers/ThemeProvider";
+import { Moon, Sun } from "lucide-react-native";
 
 const TAB_COPY: Record<TabKey, { eyebrow: string; subtitle: string }> = {
   dashboard: {
@@ -47,7 +48,7 @@ const TAB_COPY: Record<TabKey, { eyebrow: string; subtitle: string }> = {
   }
 };
 
-export default function App() {
+function AppContent() {
   const [fontsLoaded] = useFonts({
     IBMPlexSans_400Regular,
     IBMPlexSans_500Medium,
@@ -58,6 +59,8 @@ export default function App() {
   const { isDesktop, isTablet } = useResponsive();
   const { isOnline } = useNetworkStatus();
   const isWideLayout = isDesktop || isTablet;
+  const { theme, mode, toggleTheme } = useTheme();
+  const styles = createStyles(theme);
   useAutoSync();
 
   const content = useMemo(() => {
@@ -81,7 +84,7 @@ export default function App() {
       <View
         style={{
           flex: 1,
-          backgroundColor: "#F7F9FF",
+          backgroundColor: "#0B132B",
           alignItems: "center",
           justifyContent: "center",
           gap: 12
@@ -92,7 +95,7 @@ export default function App() {
             width: 56,
             height: 56,
             borderRadius: 28,
-            backgroundColor: "#465E90",
+            backgroundColor: "#1E293B",
             alignItems: "center",
             justifyContent: "center"
           }}
@@ -103,27 +106,30 @@ export default function App() {
           style={{
             fontSize: 18,
             fontWeight: "700",
-            color: "#161C23",
+            color: "#F8FAFC",
             letterSpacing: 0.2
           }}
         >
           FinancialApp
         </Text>
-        <Text style={{ fontSize: 13, color: "#747780" }}>Loading…</Text>
+        <Text style={{ fontSize: 13, color: "#94A3B8" }}>Loading…</Text>
       </View>
     );
   }
 
   const currentTabName = TABS.find((t) => t.key === tab)?.label ?? "Dashboard";
   const currentCopy = TAB_COPY[tab];
+  const gradientColors = mode === "dark" 
+    ? ["#050B14", "#0B132B", "#111827"] 
+    : ["#EDF2FB", "#F7F9FF", "#E4EBF5"];
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
+        <StatusBar style={mode === "dark" ? "light" : "dark"} />
       <View style={styles.canvas}>
         <LinearGradient
-          colors={["#F9FBFF", "#EEF3FB", "#F7F9FF"]}
+          colors={gradientColors as any}
           locations={[0, 0.55, 1]}
           style={StyleSheet.absoluteFill}
         />
@@ -134,27 +140,35 @@ export default function App() {
           {isWideLayout && <Sidebar activeTab={tab} onTabChange={setTab} />}
 
           <View style={styles.mainContent}>
-            <View
-              style={[
-                styles.topBar,
-                isWideLayout ? styles.topBarDesktop : styles.topBarMobile
-              ]}
-            >
-              <View style={styles.topBarLeft}>
-                <Text style={styles.breadcrumb}>/ {currentCopy.eyebrow}</Text>
-                <Text style={styles.title}>{currentTabName}</Text>
-                <Text style={styles.subtitle}>{currentCopy.subtitle}</Text>
-              </View>
-
-              <View style={styles.topBarMeta}>
-                {!isOnline && (
-                  <View style={styles.offlinePill}>
-                    <WifiOff color={theme.colors.danger} size={14} strokeWidth={2.5} />
-                    <Text style={styles.offlineText}>Offline</Text>
+            {(isWideLayout || !isOnline) && (
+              <View
+                style={[
+                  styles.topBar,
+                  isWideLayout ? styles.topBarDesktop : styles.topBarMobile,
+                  !isWideLayout && { borderBottomWidth: 0, paddingVertical: 8 }
+                ]}
+              >
+                {isWideLayout && (
+                  <View style={styles.topBarLeft}>
+                    <Text style={styles.breadcrumb}>/ {currentCopy.eyebrow}</Text>
+                    <Text style={styles.title}>{currentTabName}</Text>
+                    <Text style={styles.subtitle}>{currentCopy.subtitle}</Text>
                   </View>
                 )}
+
+                <View style={styles.topBarMeta}>
+                  <Pressable onPress={toggleTheme} style={styles.themeToggleBtn}>
+                    {mode === "dark" ? <Sun color={theme.colors.textSubtle} size={16} /> : <Moon color={theme.colors.textSubtle} size={16} />}
+                  </Pressable>
+                  {!isOnline && (
+                    <View style={styles.offlinePill}>
+                      <WifiOff color={theme.colors.danger} size={14} strokeWidth={2.5} />
+                      <Text style={styles.offlineText}>Offline</Text>
+                    </View>
+                  )}
+                </View>
               </View>
-            </View>
+            )}
 
             <ErrorBoundary>
               <View style={styles.content}>{content}</View>
@@ -169,7 +183,15 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
+  );
+}
+
+const createStyles = (theme: any) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background
@@ -186,14 +208,14 @@ const styles = StyleSheet.create({
   blobPrimary: {
     width: 260,
     height: 260,
-    backgroundColor: "rgba(174, 198, 255, 0.45)",
+    backgroundColor: "rgba(6, 182, 212, 0.15)",
     top: -80,
     right: -40
   },
   blobMuted: {
     width: 220,
     height: 220,
-    backgroundColor: "rgba(228, 235, 245, 0.8)",
+    backgroundColor: "rgba(168, 85, 247, 0.1)",
     bottom: 60,
     left: -80
   },
@@ -222,7 +244,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "rgba(0,0,0,0.03)"
+    borderBottomColor: "rgba(255,255,255,0.05)"
   },
   topBarDesktop: {
     paddingHorizontal: 32,
@@ -340,5 +362,10 @@ const styles = StyleSheet.create({
 
   content: {
     flex: 1
+  },
+  themeToggleBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: theme.colors.surfaceMuted,
   }
 });

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { CalendarRange, ChevronLeft, ChevronRight } from "lucide-react-native";
 
 import { SectionCard } from "../SectionCard";
-import { theme } from "../../theme";
+import { useTheme } from "../../providers/ThemeProvider";
 import { Transaction } from "../../types/finance";
 import {
   addDaysISO,
@@ -17,6 +17,7 @@ import {
   getDailyBreakdown,
   getWeeklyKpis
 } from "../../utils/finance";
+import { useFinanceStore } from "../../store/useFinanceStore";
 
 type Props = {
   transactions: Transaction[];
@@ -33,6 +34,9 @@ function WeeklyStat({
   value: string;
   tone: "positive" | "negative";
 }) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <View style={styles.weeklyStat}>
       <Text style={styles.weeklyStatLabel}>{label}</Text>
@@ -49,6 +53,10 @@ function WeeklyStat({
 }
 
 export function WeeklyActivityCard({ transactions }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
+  const { investments } = useFinanceStore();
   const currentWeekKey = useMemo(() => getCurrentWeekKey(), []);
   const todayKey = useMemo(() => getCurrentDateISO(), []);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -60,8 +68,8 @@ export function WeeklyActivityCard({ transactions }: Props) {
   const canGoNextWeek = weekOffset < 0;
 
   const weeklyKpis = useMemo(
-    () => getWeeklyKpis(transactions, weekKey),
-    [transactions, weekKey]
+    () => getWeeklyKpis(transactions, investments, weekKey),
+    [transactions, investments, weekKey]
   );
   const dailyBreakdown = useMemo(
     () => getDailyBreakdown(transactions, weekKey),
@@ -217,7 +225,7 @@ export function WeeklyActivityCard({ transactions }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   weeklyNav: {
     flexDirection: "row",
     alignItems: "center",

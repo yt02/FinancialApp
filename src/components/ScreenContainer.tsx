@@ -1,13 +1,16 @@
 ﻿import { PropsWithChildren } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 
 type Props = PropsWithChildren<{
   padded?: boolean;
 }>;
 
 export function ScreenContainer({ children, padded = true }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <ScrollView
       contentContainerStyle={[styles.content, padded && styles.padded]}
@@ -18,7 +21,7 @@ export function ScreenContainer({ children, padded = true }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   content: {
     paddingBottom: 128
   },

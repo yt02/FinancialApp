@@ -1,20 +1,19 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, ScrollView } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   ArrowDownRight,
   ArrowUpRight,
   RefreshCw,
   Sparkles,
-  TriangleAlert
+  TriangleAlert,
+  Trophy
 } from "lucide-react-native";
 
-import { BarComparisonChart } from "../components/BarComparisonChart";
 import { CategoryBreakdownList } from "../components/CategoryBreakdownList";
 import { LineChartView } from "../components/LineChartView";
-import { ScreenContainer } from "../components/ScreenContainer";
-import { SectionCard } from "../components/SectionCard";
 import { useFinanceInsights } from "../hooks/useFinanceInsights";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { useResponsive } from "../hooks/useResponsive";
 import { useFinanceStore } from "../store/useFinanceStore";
 import { formatMonthLabel } from "../utils/date";
@@ -26,7 +25,6 @@ import {
   getMonthlySummaries,
   getPeriodKpis,
   getTopCategoriesInRange,
-  getTrendSeries,
   percentageLabel
 } from "../utils/finance";
 
@@ -38,206 +36,165 @@ const RANGE_OPTIONS: { key: AnalyticsRange; label: string }[] = [
 ];
 
 export function AnalyticsScreen() {
-  const { transactions } = useFinanceStore();
+  const { theme, mode } = useTheme();
+  const styles = createStyles(theme);
+
+  const { transactions, investments } = useFinanceStore();
   const { isDesktop, isMobile } = useResponsive();
   const { data, isLoading, error, refresh } = useFinanceInsights();
   const [range, setRange] = useState<AnalyticsRange>("6M");
 
-  const allSummaries = useMemo(() => getMonthlySummaries(transactions), [transactions]);
-
-  const rangedSummaries = useMemo(
-    () => filterSummariesByRange(allSummaries, range),
-    [allSummaries, range]
-  );
+  const allSummaries = useMemo(() => getMonthlySummaries(transactions, investments), [transactions, investments]);
+  const rangedSummaries = useMemo(() => filterSummariesByRange(allSummaries, range), [allSummaries, range]);
 
   const previousSummaries = useMemo(() => {
-    if (range === "ALL" || rangedSummaries.length === 0) {
-      return [] as typeof allSummaries;
-    }
+    if (range === "ALL" || rangedSummaries.length === 0) return [] as typeof allSummaries;
     const startIndex = Math.max(0, allSummaries.length - rangedSummaries.length * 2);
     const endIndex = allSummaries.length - rangedSummaries.length;
     return allSummaries.slice(startIndex, endIndex);
   }, [allSummaries, range, rangedSummaries.length]);
 
-  const periodKpis = useMemo(
-    () => getPeriodKpis(rangedSummaries, previousSummaries),
-    [previousSummaries, rangedSummaries]
-  );
-
-  const incomeVsExpense = useMemo(
-    () => getIncomeExpenseBarSeries(rangedSummaries),
-    [rangedSummaries]
-  );
-
-  const savingsTrend = useMemo(
-    () => getTrendSeries(rangedSummaries, "savings"),
-    [rangedSummaries]
-  );
-
-  const savingsRateTrend = useMemo(
-    () =>
-      getTrendSeries(rangedSummaries, "savingsRate").map((item) => ({
-        ...item,
-        value: Number((item.value * 100).toFixed(1))
-      })),
-    [rangedSummaries]
-  );
+  const periodKpis = useMemo(() => getPeriodKpis(rangedSummaries, previousSummaries), [previousSummaries, rangedSummaries]);
+  const incomeVsExpense = useMemo(() => getIncomeExpenseBarSeries(rangedSummaries), [rangedSummaries]);
+  
+  const spendingData = useMemo(() => incomeVsExpense.map(d => ({ label: d.label, value: d.expense })), [incomeVsExpense]);
+  const incomeData = useMemo(() => incomeVsExpense.map(d => ({ label: d.label, value: d.income })), [incomeVsExpense]);
 
   const topCategories = useMemo(
-    () =>
-      getTopCategoriesInRange(
-        transactions,
-        rangedSummaries.map((summary) => summary.month),
-        6
-      ),
+    () => getTopCategoriesInRange(transactions, rangedSummaries.map(s => s.month), 6),
     [rangedSummaries, transactions]
   );
 
-  const hasData = rangedSummaries.length > 0;
-  const lastMonthLabel = hasData
-    ? formatMonthLabel(rangedSummaries[rangedSummaries.length - 1].month)
-    : "";
-  const widthOffset = isDesktop ? 320 : isMobile ? 110 : 200;
+  const widthOffset = isDesktop ? 320 : isMobile ? 80 : 160;
+
+  const currentMonthSummary = rangedSummaries.length > 0 ? rangedSummaries[rangedSummaries.length - 1] : null;
+  const spentThisMonth = currentMonthSummary ? currentMonthSummary.totalExpense : 0;
+  const netWorthChange = currentMonthSummary ? currentMonthSummary.savings : 0;
 
   return (
-    <ScreenContainer>
-      <View style={styles.heroCard}>
-        <View style={styles.heroHeader}>
-          <View style={styles.heroHeaderLeft}>
-            <Text style={styles.heroKicker}>Analytics</Text>
-            <Text style={styles.heroTitle}>Money in motion</Text>
-            <Text style={styles.heroSubtitle}>
-              {hasData
-                ? `Reviewing ${rangedSummaries.length} month${rangedSummaries.length === 1 ? "" : "s"} of activity ending ${lastMonthLabel}.`
-                : "Log some transactions to populate your analytics view."}
-            </Text>
+    <View style={styles.mainWrapper}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        
+        {/* Hero Section */}
+        <View style={styles.heroSection}>
+          <View style={styles.heroStatBlock}>
+            <Text style={styles.heroValue}>{formatCurrency(spentThisMonth).replace("RM ", "RM")}</Text>
+            <Text style={styles.heroLabel}>Spent this Month</Text>
           </View>
+          <View style={styles.heroStatBlockRight}>
+            <Text style={[styles.heroValue, netWorthChange >= 0 ? styles.textGreen : styles.textRed]}>
+              {netWorthChange >= 0 ? "+" : ""}{formatCurrency(netWorthChange).replace("RM ", "RM")}
+            </Text>
+            <Text style={styles.heroLabel}>Net Worth Change</Text>
+          </View>
+        </View>
 
-          <View style={styles.rangeRow}>
-            {RANGE_OPTIONS.map((option) => {
-              const isActive = option.key === range;
-              return (
+        {/* Main Chart Section */}
+        <View style={styles.chartCard}>
+          <View style={styles.chartHeader}>
+            <Text style={styles.chartTitle}>Spending vs. Income Trends</Text>
+            <View style={styles.rangeRow}>
+              {RANGE_OPTIONS.map((option) => (
                 <Pressable
                   key={option.key}
                   onPress={() => setRange(option.key)}
-                  style={[styles.rangePill, isActive && styles.rangePillActive]}
+                  style={[styles.rangePill, option.key === range && styles.rangePillActive]}
                 >
-                  <Text
-                    style={[styles.rangePillLabel, isActive && styles.rangePillLabelActive]}
-                  >
+                  <Text style={[styles.rangePillLabel, option.key === range && styles.rangePillLabelActive]}>
                     {option.label}
                   </Text>
                 </Pressable>
-              );
-            })}
+              ))}
+            </View>
           </View>
+          
+          <View style={styles.chartContainer}>
+            {spendingData.length >= 2 ? (
+              <LineChartView
+                data={spendingData}
+                color="#06B6D4"
+                data2={incomeData}
+                color2="#A855F7"
+                variant="area"
+                height={220}
+                widthOffset={widthOffset}
+              />
+            ) : (
+              <Text style={styles.empty}>Log more data to see trends.</Text>
+            )}
+          </View>
+          
+          {spendingData.length >= 2 && (
+            <View style={styles.chartLegend}>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: "#06B6D4" }]} />
+                <Text style={styles.legendText}>Spending</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: "#A855F7" }]} />
+                <Text style={styles.legendText}>Income</Text>
+              </View>
+            </View>
+          )}
         </View>
 
-        <View style={styles.kpiGrid}>
-          <KpiTile
-            label="Avg expense"
-            value={formatCurrency(periodKpis.avgExpense)}
-            delta={periodKpis.expenseDelta}
-            deltaInverse
-          />
-          <KpiTile
-            label="Avg savings"
-            value={formatCurrency(periodKpis.avgSavings)}
-            delta={periodKpis.savingsDelta}
-          />
-          <KpiTile
-            label="Savings rate"
-            value={percentageLabel(periodKpis.avgSavingsRate)}
-          />
-          <KpiTile
-            label="Best month"
-            value={periodKpis.bestMonth ? formatMonthLabel(periodKpis.bestMonth.month) : "—"}
-            footnote={
-              periodKpis.bestMonth ? formatCurrency(periodKpis.bestMonth.savings) : undefined
+        {/* Best Month Trophy Card */}
+        {periodKpis.bestMonth && (
+          <LinearGradient
+            colors={
+              mode === "dark"
+                ? ["#422006", "#271203"]
+                : [theme.colors.warningSoft, theme.colors.surface]
             }
-          />
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.trophyCard}
+          >
+            <View style={styles.trophyIconWrap}>
+              <Trophy color={theme.colors.warning} size={24} />
+            </View>
+            <View style={styles.trophyContent}>
+              <Text style={styles.trophyTitle}>Best Month:</Text>
+              <Text style={styles.trophySubtitle}>
+                {formatMonthLabel(periodKpis.bestMonth.month)} — {formatCurrency(periodKpis.bestMonth.savings)} Savings
+              </Text>
+            </View>
+          </LinearGradient>
+        )}
+
+        {/* KPI Grid without borders */}
+        <View style={styles.kpiGrid}>
+          <KpiTile label="Avg expense" value={formatCurrency(periodKpis.avgExpense)} delta={periodKpis.expenseDelta} deltaInverse />
+          <KpiTile label="Avg savings" value={formatCurrency(periodKpis.avgSavings)} delta={periodKpis.savingsDelta} />
+          <KpiTile label="Savings rate" value={percentageLabel(periodKpis.avgSavingsRate)} />
         </View>
-      </View>
 
-      <View style={[styles.layout, isDesktop && styles.layoutDesktop]}>
-        <SectionCard
-          title="Income vs Expense"
-          subtitle="Compare what comes in against what goes out for each month in range."
-          style={isDesktop ? styles.flexCard : undefined}
-        >
-          <BarComparisonChart data={incomeVsExpense} widthOffset={widthOffset} />
-        </SectionCard>
+        {/* Top Categories */}
+        {topCategories.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Top Spending Categories</Text>
+            <CategoryBreakdownList data={topCategories} />
+          </View>
+        )}
 
-        <SectionCard
-          title="Net Savings Trend"
-          subtitle="Monthly savings shaped as an area to highlight momentum."
-          style={isDesktop ? styles.flexCard : undefined}
-        >
-          {savingsTrend.length >= 2 ? (
-            <LineChartView
-              data={savingsTrend}
-              color={theme.colors.success}
-              variant="area"
-              height={180}
-              widthOffset={widthOffset}
-            />
-          ) : (
-            <Text style={styles.empty}>Log another month of data to unlock the savings trend.</Text>
-          )}
-        </SectionCard>
-      </View>
-
-      <View style={[styles.layout, isDesktop && styles.layoutDesktop]}>
-        <SectionCard
-          title="Top Spending Categories"
-          subtitle="Where the money goes across the selected period."
-          style={isDesktop ? styles.flexCard : undefined}
-        >
-          <CategoryBreakdownList data={topCategories} />
-        </SectionCard>
-
-        <SectionCard
-          title="Savings Rate"
-          subtitle="Percentage of income kept after expenses, month by month."
-          style={isDesktop ? styles.flexCard : undefined}
-        >
-          {savingsRateTrend.length >= 2 ? (
-            <LineChartView
-              data={savingsRateTrend}
-              color={theme.colors.primary}
-              suffix="%"
-              variant="area"
-              height={180}
-              widthOffset={widthOffset}
-            />
-          ) : (
-            <Text style={styles.empty}>Log another month of data to unlock the trend line.</Text>
-          )}
-        </SectionCard>
-      </View>
-
-      <SectionCard
-        title="AI Insights"
-        subtitle="Gemini-generated commentary on your current spending and savings patterns."
-      >
-        <View style={styles.conciergeCard}>
+        {/* AI Insights */}
+        <View style={styles.card}>
           <View style={styles.conciergeHeader}>
             <View style={styles.conciergeHeaderLeft}>
               <Sparkles color={theme.colors.primary} size={20} strokeWidth={2.2} />
-              <Text style={styles.conciergeTitle}>Concierge Insights</Text>
+              <Text style={styles.cardTitle}>AI Insights</Text>
             </View>
             <Pressable onPress={refresh} style={styles.refreshButton} disabled={isLoading}>
-              <RefreshCw color={theme.colors.primary} size={16} strokeWidth={2.2} />
-              <Text style={styles.refreshButtonLabel}>Refresh</Text>
+              <RefreshCw color={theme.colors.textMuted} size={16} strokeWidth={2.2} />
             </Pressable>
           </View>
 
-          {isLoading ? (
+          {isLoading && (
             <View style={styles.loadingRow}>
               <ActivityIndicator color={theme.colors.primary} size="small" />
-              <Text style={styles.loadingText}>Generating AI analytics...</Text>
+              <Text style={styles.loadingText}>Analyzing patterns...</Text>
             </View>
-          ) : null}
+          )}
 
           {error ? (
             <View style={styles.errorCard}>
@@ -246,42 +203,35 @@ export function AnalyticsScreen() {
             </View>
           ) : null}
 
-          {data ? (
+          {data && (
             <View style={styles.insightList}>
-              {data.analyticsInsights.map((insight) => (
-                <View key={insight} style={styles.insightRow}>
-                  <Text style={styles.insightBullet}>•</Text>
+              {data.analyticsInsights.map((insight, idx) => (
+                <View key={idx} style={styles.insightRow}>
                   <Text style={styles.insightText}>{insight}</Text>
                 </View>
               ))}
-
-              {data.warnings.length ? (
+              {data.warnings.length > 0 && (
                 <View style={styles.warningSection}>
                   <Text style={styles.warningTitle}>Watchouts</Text>
-                  {data.warnings.map((warning) => (
-                    <View key={warning} style={styles.warningPill}>
+                  {data.warnings.map((warning, idx) => (
+                    <View key={idx} style={styles.warningPill}>
                       <Text style={styles.warningText}>{warning}</Text>
                     </View>
                   ))}
                 </View>
-              ) : null}
+              )}
             </View>
-          ) : null}
+          )}
         </View>
-      </SectionCard>
-    </ScreenContainer>
+
+      </ScrollView>
+    </View>
   );
 }
 
-type KpiTileProps = {
-  label: string;
-  value: string;
-  delta?: number;
-  deltaInverse?: boolean;
-  footnote?: string;
-};
-
-function KpiTile({ label, value, delta, deltaInverse = false, footnote }: KpiTileProps) {
+function KpiTile({ label, value, delta, deltaInverse = false }: { label: string; value: string; delta?: number; deltaInverse?: boolean; }) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
   const hasDelta = typeof delta === "number" && Number.isFinite(delta) && delta !== 0;
   const isPositiveDelta = (delta ?? 0) > 0;
   const isGood = deltaInverse ? !isPositiveDelta : isPositiveDelta;
@@ -290,264 +240,282 @@ function KpiTile({ label, value, delta, deltaInverse = false, footnote }: KpiTil
 
   return (
     <View style={styles.kpiTile}>
-      <Text style={styles.kpiLabel}>{label.toUpperCase()}</Text>
       <Text style={styles.kpiValue}>{value}</Text>
-      {hasDelta ? (
-        <View style={[styles.kpiDelta, { backgroundColor: `${tone}1A` }]}>
-          <Icon color={tone} size={12} strokeWidth={2.4} />
+      <Text style={styles.kpiLabel}>{label}</Text>
+      {hasDelta && (
+        <View style={styles.kpiDelta}>
+          <Icon color={tone} size={14} strokeWidth={2.4} />
           <Text style={[styles.kpiDeltaText, { color: tone }]}>
             {Math.abs((delta ?? 0) * 100).toFixed(1)}% vs prior
           </Text>
         </View>
-      ) : footnote ? (
-        <Text style={styles.kpiFootnote}>{footnote}</Text>
-      ) : null}
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  heroCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radii.xxl,
-    padding: 24,
-    gap: 22,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSoft,
-    ...theme.shadows.executive
-  },
-  heroHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 16,
-    flexWrap: "wrap"
-  },
-  heroHeaderLeft: {
+const createStyles = (theme: any) => StyleSheet.create({
+  mainWrapper: {
     flex: 1,
-    minWidth: 200,
-    gap: 4
+    backgroundColor: "transparent",
   },
-  heroKicker: {
-    fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 10,
-    color: theme.colors.primary,
-    textTransform: "uppercase",
-    letterSpacing: 1.6,
-    fontWeight: "700"
+  scrollContent: {
+    padding: 24,
+    paddingBottom: 100,
+    gap: 32,
   },
-  heroTitle: {
+  heroSection: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginTop: 12,
+  },
+  heroStatBlock: {
+    flex: 1,
+  },
+  heroStatBlockRight: {
+    flex: 1,
+    alignItems: "flex-end",
+  },
+  heroValue: {
     fontFamily: "IBMPlexSans_700Bold",
     fontSize: 26,
-    fontWeight: "800",
     color: theme.colors.text,
-    letterSpacing: -0.4
+    fontWeight: "800",
+    marginBottom: 4,
   },
-  heroSubtitle: {
+  textGreen: {
+    color: theme.colors.success,
+  },
+  textRed: {
+    color: theme.colors.danger,
+  },
+  heroLabel: {
     fontFamily: "IBMPlexSans_400Regular",
-    fontSize: 13,
-    lineHeight: 19,
-    color: theme.colors.textMuted
+    fontSize: 14,
+    color: theme.colors.textMuted,
+  },
+  chartCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.soft,
+  },
+  chartHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 20,
+    flexWrap: "wrap",
+    gap: 12
+  },
+  chartTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 16,
+    color: theme.colors.text,
+    fontWeight: "700",
   },
   rangeRow: {
     flexDirection: "row",
     backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.radii.pill,
+    borderRadius: 12,
     padding: 4,
-    gap: 4
+    gap: 4,
   },
   rangePill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: theme.radii.pill
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
   rangePillActive: {
-    backgroundColor: theme.colors.primary
+    backgroundColor: theme.colors.surface,
   },
   rangePillLabel: {
-    fontFamily: "IBMPlexSans_700Bold",
+    fontFamily: "IBMPlexSans_600SemiBold",
     fontSize: 12,
-    fontWeight: "700",
-    color: theme.colors.textMuted
+    color: theme.colors.textMuted,
   },
   rangePillLabelActive: {
-    color: theme.colors.surface
+    color: theme.colors.text,
+  },
+  chartContainer: {
+    alignItems: "center",
+  },
+  chartLegend: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 20,
+    marginTop: 16,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendText: {
+    fontFamily: "IBMPlexSans_500Medium",
+    fontSize: 13,
+    color: theme.colors.textMuted,
+  },
+  empty: {
+    fontFamily: "IBMPlexSans_400Regular",
+    color: theme.colors.textMuted,
+    textAlign: "center",
+    marginVertical: 20,
+  },
+  trophyCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 20,
+    padding: 20,
+    gap: 16,
+    ...theme.shadows.executive,
+  },
+  trophyIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "rgba(253, 224, 71, 0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  trophyContent: {
+    flex: 1,
+  },
+  trophyTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 14,
+    color: theme.colors.warning,
+    marginBottom: 4,
+  },
+  trophySubtitle: {
+    fontFamily: "IBMPlexSans_400Regular",
+    fontSize: 15,
+    color: theme.colors.text,
   },
   kpiGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12
+    gap: 16,
   },
   kpiTile: {
     flexGrow: 1,
-    flexBasis: 150,
-    minWidth: 140,
+    flexBasis: 140,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radii.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    gap: 6
-  },
-  kpiLabel: {
-    fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 10,
-    color: theme.colors.textSubtle,
-    letterSpacing: 1.1,
-    fontWeight: "700"
+    borderRadius: 24,
+    padding: 20,
+    gap: 6,
+    ...theme.shadows.soft,
   },
   kpiValue: {
     fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 18,
+    fontSize: 22,
+    color: theme.colors.text,
     fontWeight: "800",
-    color: theme.colors.text
+  },
+  kpiLabel: {
+    fontFamily: "IBMPlexSans_400Regular",
+    fontSize: 13,
+    color: theme.colors.textMuted,
   },
   kpiDelta: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
+    marginTop: 4,
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: theme.radii.pill
   },
   kpiDeltaText: {
-    fontFamily: "IBMPlexSans_700Bold",
-    fontSize: 11,
-    fontWeight: "700"
+    fontFamily: "IBMPlexSans_500Medium",
+    fontSize: 12,
   },
-  kpiFootnote: {
-    fontFamily: "IBMPlexSans_400Regular",
-    fontSize: 11,
-    color: theme.colors.textSubtle
-  },
-  conciergeCard: {
-    backgroundColor: "rgba(70, 94, 144, 0.05)",
-    borderRadius: theme.radii.xl,
+  card: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: 24,
+    padding: 20,
+    gap: 20,
     borderWidth: 1,
-    borderColor: "rgba(174, 198, 255, 0.45)",
-    padding: 22,
-    gap: 16
+    borderColor: theme.colors.border,
+    ...theme.shadows.soft,
+  },
+  cardTitle: {
+    fontFamily: "IBMPlexSans_700Bold",
+    fontSize: 18,
+    color: theme.colors.text,
+    fontWeight: "800",
   },
   conciergeHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    gap: 12,
-    flexWrap: "wrap"
   },
   conciergeHeaderLeft: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    flex: 1
-  },
-  conciergeTitle: {
-    fontFamily: "IBMPlexSans_700Bold",
-    color: theme.colors.primary,
-    fontSize: 18,
-    fontWeight: "800",
-    letterSpacing: -0.2
   },
   refreshButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 16,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: "rgba(174, 198, 255, 0.7)"
-  },
-  refreshButtonLabel: {
-    fontFamily: "IBMPlexSans_700Bold",
-    color: theme.colors.primary,
-    fontSize: 12,
-    fontWeight: "700"
+    padding: 8,
+    borderRadius: 12,
+    backgroundColor: theme.colors.surfaceMuted,
   },
   loadingRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10
+    gap: 10,
   },
   loadingText: {
     fontFamily: "IBMPlexSans_400Regular",
-    color: theme.colors.textMuted
+    color: theme.colors.textMuted,
   },
   errorCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     backgroundColor: theme.colors.dangerSoft,
-    borderRadius: 18,
-    padding: 12
+    borderRadius: 16,
+    padding: 16,
   },
   errorText: {
     flex: 1,
-    fontFamily: "IBMPlexSans_600SemiBold",
+    fontFamily: "IBMPlexSans_500Medium",
     color: theme.colors.danger,
-    lineHeight: 18
   },
   insightList: {
-    gap: 10
+    gap: 12,
   },
   insightRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 18,
-    padding: 14,
-    ...theme.shadows.soft
-  },
-  insightBullet: {
-    fontFamily: "IBMPlexSans_700Bold",
-    color: theme.colors.primary,
-    fontSize: 16,
-    lineHeight: 20,
-    marginTop: 1
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: 16,
+    padding: 16,
   },
   insightText: {
-    flex: 1,
     fontFamily: "IBMPlexSans_400Regular",
     color: theme.colors.text,
-    lineHeight: 20
+    lineHeight: 22,
   },
   warningSection: {
-    gap: 8,
-    marginTop: 2
+    marginTop: 8,
+    gap: 10,
   },
   warningTitle: {
     fontFamily: "IBMPlexSans_700Bold",
     color: theme.colors.text,
-    fontWeight: "800"
   },
   warningPill: {
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: theme.colors.warningSoft
+    backgroundColor: theme.colors.warningSoft,
+    borderRadius: 12,
+    padding: 12,
   },
   warningText: {
-    fontFamily: "IBMPlexSans_600SemiBold",
+    fontFamily: "IBMPlexSans_500Medium",
     color: theme.colors.warning,
-    lineHeight: 18
   },
-  layout: {
-    gap: 20
-  },
-  layoutDesktop: {
-    flexDirection: "row"
-  },
-  flexCard: {
-    flex: 1
-  },
-  empty: {
-    fontFamily: "IBMPlexSans_400Regular",
-    color: theme.colors.textMuted
-  }
 });

@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { Calculator, Minus, Plus, X } from "lucide-react-native";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { sanitizeAmountInput } from "../utils/input";
 import { formatCurrency } from "../utils/finance";
 import { ReceiptItem } from "../types/finance";
@@ -33,6 +33,9 @@ type SplitBillModalProps = {
 };
 
 export function SplitBillModal({ visible, onClose, onApply, initialTotal, initialItems }: SplitBillModalProps) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const [tab, setTab] = useState<"even" | "item">("even");
 
   // Even Split State
@@ -295,7 +298,7 @@ export function SplitBillModal({ visible, onClose, onApply, initialTotal, initia
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: "center",

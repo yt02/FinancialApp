@@ -29,7 +29,7 @@ import { Check, Trash2, X } from "lucide-react-native";
 
 import { CATEGORY_COLORS, getColorEntry } from "../constants/categoryColors";
 import { ICON_GROUPS, ICON_MAP } from "../constants/categoryIcons";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { CategoryShape, CustomCategory, TransactionType } from "../types/finance";
 import { useFinanceStore } from "../store/useFinanceStore";
 import { triggerBouncyLayout } from "../utils/animations";
@@ -85,6 +85,9 @@ export function CategoryPickerModal({
   fixedType,
   onSaved
 }: Props) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const { addCustomCategory, updateCustomCategory, deleteCustomCategory } = useFinanceStore();
 
   // ── Local form state ──────────────────────────────────────────────────────
@@ -386,7 +389,7 @@ export function CategoryPickerModal({
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   scrim: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(14, 20, 34, 0.48)"

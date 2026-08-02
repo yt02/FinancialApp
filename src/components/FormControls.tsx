@@ -35,7 +35,7 @@ import {
 } from "react-native";
 
 import { triggerBouncyLayout } from "../utils/animations";
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 import { getColorEntry } from "../constants/categoryColors";
 import { ICON_MAP } from "../constants/categoryIcons";
 import { CategoryPickerModal } from "./CategoryPickerModal";
@@ -74,19 +74,6 @@ function parseDateISO(value: string) {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-const webDateInputStyle: CSSProperties = {
-  width: "100%",
-  border: `1px solid ${theme.colors.border}`,
-  backgroundColor: theme.colors.surface,
-  borderRadius: 18,
-  padding: "14px 44px 14px 16px",
-  color: theme.colors.text,
-  fontSize: 15,
-  fontFamily: "IBMPlexSans_500Medium, sans-serif",
-  boxSizing: "border-box",
-  outline: "none",
-  boxShadow: "0 8px 16px rgba(140, 152, 171, 0.08)"
-};
 
 function getCategoryIcon(category: string) {
   switch (category) {
@@ -140,6 +127,9 @@ export function LabeledInput({
   autoCapitalize = "none",
   rightAccessory
 }: InputProps) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -172,6 +162,9 @@ type DateFieldProps = {
 };
 
 export function DateField({ label, value, onChange, minimumDate, maximumDate }: DateFieldProps) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const [showIOSPicker, setShowIOSPicker] = useState(false);
   const selectedDate = parseDateISO(value);
 
@@ -204,6 +197,19 @@ export function DateField({ label, value, onChange, minimumDate, maximumDate }: 
   }
 
   if (Platform.OS === "web") {
+    const webDateInputStyle: CSSProperties = {
+      width: "100%",
+      border: `1px solid ${theme.colors.border}`,
+      backgroundColor: theme.colors.surface,
+      borderRadius: 18,
+      padding: "14px 44px 14px 16px",
+      color: theme.colors.text,
+      fontSize: 15,
+      fontFamily: "IBMPlexSans_500Medium, sans-serif",
+      boxSizing: "border-box",
+      outline: "none",
+      boxShadow: "0 8px 16px rgba(140, 152, 171, 0.08)"
+    };
     return (
       <View style={styles.field}>
         <Text style={styles.label}>{label}</Text>
@@ -258,6 +264,9 @@ type SegmentedProps = {
 };
 
 export function SegmentedField({ label, options, value, onChange }: SegmentedProps) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -289,6 +298,9 @@ type IconSegmentedProps = {
 };
 
 export function IconSegmentedField({ label, options, value, onChange }: IconSegmentedProps) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -348,6 +360,9 @@ export function CategorySelectorField({
   categoryType,
   fixedType = false
 }: CategorySelectorFieldProps) {
+  const { theme } = useTheme();
+  const styles = createStyles(theme);
+
   const { customCategories } = useFinanceStore();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<CustomCategory | null>(null);
@@ -446,7 +461,7 @@ export function CategorySelectorField({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (theme: any) => StyleSheet.create({
   field: {
     gap: 8
   },

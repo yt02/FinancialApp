@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Linking } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
-import { syncPendingDataToGoogleSheets } from "../services/syncEngine";
+import { syncPendingDataToGoogleSheets, pullAndSyncFromGoogleSheets } from "../services/syncEngine";
 import {
   connectGoogleAccount,
   disconnectGoogleAccount,
@@ -10,6 +10,7 @@ import {
   getGoogleAuthSetupSummary,
   restoreGoogleAuthState
 } from "../services/googleAuth";
+import { searchExistingSpreadsheets, DriveSpreadsheetInfo } from "../services/googleSheets";
 import { useFinanceStore } from "../store/useFinanceStore";
 import { SyncRunMode } from "../types/finance";
 
@@ -49,6 +50,11 @@ export type GoogleSyncState = {
   disconnectGoogle: () => Promise<void>;
   runSync: (mode: SyncRunMode) => Promise<void>;
   openSpreadsheet: () => Promise<void>;
+  matchingSheets: DriveSpreadsheetInfo[];
+  showRestoreModal: boolean;
+  restoreFromSheet: (spreadsheetId: string) => Promise<void>;
+  skipRestoreAndCreateNew: () => Promise<void>;
+  closeRestoreModal: () => void;
 };
 
 /**
@@ -86,6 +92,10 @@ export function useGoogleSync(): GoogleSyncState {
   const [syncInProgress, setSyncInProgress] = useState(false);
   const [googleConnected, setGoogleConnected] = useState(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const [matchingSheets, setMatchingSheets] = useState<DriveSpreadsheetInfo[]>([]);
+  const [showRestoreModal, setShowRestoreModal] = useState(false);
+  const [pendingAccessToken, setPendingAccessToken] = useState<string | null>(null);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   const googleAuthSetup = getGoogleAuthSetupSummary();
   const isMounted = useRef(true);
@@ -169,9 +179,22 @@ export function useGoogleSync(): GoogleSyncState {
         return;
       }
 
-      setGoogleAccountEmail(result.authState.userEmail);
-      setConnected(true);
-      setInProgress(false);
+      const accessToken = result.authState.accessToken;
+      const email = result.authState.userEmail;
+
+      const sheets = await searchExistingSpreadsheets(accessToken);
+      if (!isMounted.current) return;
+
+      if (sheets.length > 0) {
+        setMatchingSheets(sheets);
+        setPendingAccessToken(accessToken);
+        setPendingEmail(email);
+        setShowRestoreModal(true);
+      } else {
+        setGoogleAccountEmail(email);
+        setConnected(true);
+        setInProgress(false);
+      }
     } catch (error: unknown) {
       if (!isMounted.current) return;
       setGoogleAccountEmail(null);
@@ -189,6 +212,18 @@ export function useGoogleSync(): GoogleSyncState {
     try {
       await disconnectGoogleAccount();
       if (!isMounted.current) return;
+
+      useFinanceStore.getState().setSyncState({
+        googleConnected: false,
+        spreadsheetId: undefined,
+        spreadsheetUrl: undefined,
+        lastSyncAt: undefined,
+        lastSyncError: undefined,
+        lastSyncMode: undefined,
+        lastSyncStatus: undefined,
+        syncHistory: []
+      });
+
       setGoogleAccountEmail(null);
       setConnected(false);
       setInProgress(false);
@@ -198,6 +233,64 @@ export function useGoogleSync(): GoogleSyncState {
       setInProgress(false);
     }
   }, [setConnected, setInProgress]);
+
+  const restoreFromSheet = useCallback(async (spreadsheetId: string) => {
+    if (!pendingAccessToken || !pendingEmail) return;
+
+    setInProgress(true);
+    setShowRestoreModal(false);
+
+    try {
+      const url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
+      
+      // Update local store
+      useFinanceStore.getState().setSyncState({
+        spreadsheetId,
+        spreadsheetUrl: url
+      });
+
+      // Pull data from Sheets
+      await pullAndSyncFromGoogleSheets(pendingAccessToken, spreadsheetId);
+
+      setGoogleAccountEmail(pendingEmail);
+      setConnected(true);
+      setSyncNotice("Connected! Restored data from existing Google Sheet.");
+    } catch (err: unknown) {
+      setLastSyncError(`Failed to restore data: ${getGoogleAuthErrorMessage(err)}`);
+      setConnected(false);
+      setGoogleAccountEmail(null);
+      useFinanceStore.getState().setSyncState({
+        spreadsheetId: undefined,
+        spreadsheetUrl: undefined
+      });
+    } finally {
+      setInProgress(false);
+      setPendingAccessToken(null);
+      setPendingEmail(null);
+      setMatchingSheets([]);
+    }
+  }, [pendingAccessToken, pendingEmail, setConnected, setInProgress]);
+
+  const skipRestoreAndCreateNew = useCallback(async () => {
+    if (!pendingEmail) return;
+
+    setShowRestoreModal(false);
+    setGoogleAccountEmail(pendingEmail);
+    setConnected(true);
+    setInProgress(false);
+    setPendingAccessToken(null);
+    setPendingEmail(null);
+    setMatchingSheets([]);
+  }, [pendingEmail, setConnected, setInProgress]);
+
+  const closeRestoreModal = useCallback(() => {
+    setShowRestoreModal(false);
+    setInProgress(false);
+    setPendingAccessToken(null);
+    setPendingEmail(null);
+    setMatchingSheets([]);
+    disconnectGoogle();
+  }, [disconnectGoogle, setInProgress]);
 
   const runSync = useCallback(async (mode: SyncRunMode) => {
     if (!googleConnected) {
@@ -286,6 +379,11 @@ export function useGoogleSync(): GoogleSyncState {
     connectGoogle,
     disconnectGoogle,
     runSync,
-    openSpreadsheet
+    openSpreadsheet,
+    matchingSheets,
+    showRestoreModal,
+    restoreFromSheet,
+    skipRestoreAndCreateNew,
+    closeRestoreModal
   };
 }

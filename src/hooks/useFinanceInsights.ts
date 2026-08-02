@@ -30,7 +30,7 @@ export type InsightStatus = "idle" | "loading" | "success" | "error";
  *   // "Refresh" button (when data exists) → refresh()
  */
 export function useFinanceInsights() {
-  const { transactions, budgets, selectedMonth } = useFinanceStore();
+  const { transactions, budgets, investments, selectedMonth } = useFinanceStore();
   const [data, setData] = useState<FinanceInsightResult | null>(null);
   const [status, setStatus] = useState<InsightStatus>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -39,12 +39,12 @@ export function useFinanceInsights() {
     () =>
       createFinanceInsightPayload({
         selectedMonth,
-        monthlySummaries: getMonthlySummaries(transactions),
+        monthlySummaries: getMonthlySummaries(transactions, investments),
         currentMonthBudgetStatuses: getBudgetStatuses(budgets, transactions, selectedMonth),
         currentMonthCategorySpend: getCategorySpend(transactions, selectedMonth),
         budgets
       }),
-    [budgets, selectedMonth, transactions]
+    [budgets, selectedMonth, transactions, investments]
   );
 
   const run = useCallback(

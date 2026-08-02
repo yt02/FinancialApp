@@ -8,7 +8,7 @@ import {
   PieChart
 } from "lucide-react-native";
 
-import { theme } from "../theme";
+import { useTheme } from "../providers/ThemeProvider";
 
 export type TabKey = "dashboard" | "transactions" | "budgets" | "analytics" | "summary";
 
@@ -43,6 +43,9 @@ type NavProps = {
 };
 
 export function Sidebar({ activeTab, onTabChange }: NavProps) {
+  const { theme } = useTheme();
+  const sidebarStyles = createSidebarStyles(theme);
+
   return (
     <View style={sidebarStyles.container}>
       <View style={sidebarStyles.brandCard}>
@@ -85,6 +88,9 @@ export function Sidebar({ activeTab, onTabChange }: NavProps) {
 }
 
 export function BottomBar({ activeTab, onTabChange }: NavProps) {
+  const { theme } = useTheme();
+  const bottomStyles = createBottomStyles(theme);
+
   return (
     <View style={bottomStyles.wrap} pointerEvents="box-none">
       <View style={bottomStyles.container}>
@@ -109,7 +115,7 @@ export function BottomBar({ activeTab, onTabChange }: NavProps) {
   );
 }
 
-const sidebarStyles = StyleSheet.create({
+const createSidebarStyles = (theme: any) => StyleSheet.create({
   container: {
     width: 280,
     borderRadius: theme.radii.xxl,
@@ -168,7 +174,7 @@ const sidebarStyles = StyleSheet.create({
     borderRadius: 20
   },
   linkActive: {
-    backgroundColor: "rgba(70, 94, 144, 0.1)"
+    backgroundColor: theme.colors.primarySoft
   },
   iconWrap: {
     width: 36,
@@ -250,7 +256,7 @@ const sidebarStyles = StyleSheet.create({
   }
 });
 
-const bottomStyles = StyleSheet.create({
+const createBottomStyles = (theme: any) => StyleSheet.create({
   wrap: {
     position: "absolute",
     left: 14,
@@ -278,7 +284,7 @@ const bottomStyles = StyleSheet.create({
     paddingHorizontal: 4
   },
   linkActive: {
-    backgroundColor: "rgba(70, 94, 144, 0.1)"
+    backgroundColor: theme.colors.primarySoft
   },
   linkLabel: {
     color: theme.colors.textSubtle,
